@@ -1,4 +1,3 @@
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { runCommand } from '../helpers/run-command.js';
 import { makeMockApiClient } from '../helpers/api-client.js';
@@ -12,10 +11,9 @@ vi.mock('../../src/api/client.js', () => ({
 }));
 
 vi.mock('../../src/auth/credentials.js', async () => {
-  const actual =
-    await vi.importActual<typeof import('../../src/auth/credentials.js')>(
-      '../../src/auth/credentials.js',
-    );
+  const actual = await vi.importActual<typeof import('../../src/auth/credentials.js')>(
+    '../../src/auth/credentials.js',
+  );
   return {
     ...actual,
     resolveCredentials: () => credResolveStub(),

@@ -12,7 +12,11 @@
 import type { ReactElement } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { runCommand } from '../../helpers/run-command.js';
-import { renderInkForTest, clearRenderedFrames } from '../../helpers/ink-render-mock.js';
+import {
+  renderInkForTest,
+  clearRenderedFrames,
+  lastRenderedFrame,
+} from '../../helpers/ink-render-mock.js';
 
 // ────────────────────────────────────────────────────────────────────
 // Type stubs
@@ -85,9 +89,8 @@ vi.mock('../../../src/ui/render.js', () => ({
   renderWithInkSync: vi.fn(),
 }));
 
-const { subscriptionTokenPlanStatusAction } = await import(
-  '../../../src/commands/subscription/tokenplan/status.js'
-);
+const { subscriptionTokenPlanStatusAction } =
+  await import('../../../src/commands/subscription/tokenplan/status.js');
 const { createClient } = await import('../../../src/api/client.js');
 
 const getClient = () => createClient();
@@ -143,6 +146,8 @@ function makeDiag(api: string, msg = 'failed'): TokenPlanDiagnostic {
 
 beforeEach(() => {
   holder.subscriptionTokenPlanService.getTokenPlanStatus.mockReset();
+  renderWithInkSpy.mockReset();
+  renderWithInkSpy.mockImplementation(renderInkForTest);
   renderInteractiveSpy.mockReset();
   renderInteractiveSpy.mockImplementation(renderInkForTest);
   clearRenderedFrames();
@@ -163,7 +168,11 @@ describe('subscription tokenplan status command', () => {
   it('all-success → exit 0, JSON output is valid and complete', async () => {
     holder.subscriptionTokenPlanService.getTokenPlanStatus.mockResolvedValue(makeFullResult());
     const r = await runCommand(buildCommand, [
-      'subscription', 'tokenplan', 'status', '--format', 'json',
+      'subscription',
+      'tokenplan',
+      'status',
+      '--format',
+      'json',
     ]);
     expect(r.exitCode).toBeUndefined();
     const payload = JSON.parse(r.stdout);
@@ -180,7 +189,11 @@ describe('subscription tokenplan status command', () => {
     result.diagnostics = [makeDiag('CheckTokenPlanAutoRenewal')];
     holder.subscriptionTokenPlanService.getTokenPlanStatus.mockResolvedValue(result);
     const r = await runCommand(buildCommand, [
-      'subscription', 'tokenplan', 'status', '--format', 'json',
+      'subscription',
+      'tokenplan',
+      'status',
+      '--format',
+      'json',
     ]);
     expect(r.exitCode).toBeUndefined();
     const payload = JSON.parse(r.stdout);
@@ -205,7 +218,11 @@ describe('subscription tokenplan status command', () => {
     };
     holder.subscriptionTokenPlanService.getTokenPlanStatus.mockResolvedValue(result);
     const r = await runCommand(buildCommand, [
-      'subscription', 'tokenplan', 'status', '--format', 'json',
+      'subscription',
+      'tokenplan',
+      'status',
+      '--format',
+      'json',
     ]);
     expect(r.exitCode).toBe(1);
   });
@@ -213,7 +230,11 @@ describe('subscription tokenplan status command', () => {
   it('--format text → produces non-JSON text output', async () => {
     holder.subscriptionTokenPlanService.getTokenPlanStatus.mockResolvedValue(makeFullResult());
     const r = await runCommand(buildCommand, [
-      'subscription', 'tokenplan', 'status', '--format', 'text',
+      'subscription',
+      'tokenplan',
+      'status',
+      '--format',
+      'text',
     ]);
     expect(r.exitCode).toBeUndefined();
     expect(r.stdout).toContain('Token Plan');
@@ -221,18 +242,82 @@ describe('subscription tokenplan status command', () => {
     expect(() => JSON.parse(r.stdout)).toThrow();
   });
 
-  it('default format is tui (renders Ink component)', async () => {
+  it('default format prints static output and finishes without keyboard input', async () => {
     holder.subscriptionTokenPlanService.getTokenPlanStatus.mockResolvedValue(makeFullResult());
-    const originalIsTTY = process.stdout.isTTY;
-    Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
+    const streams = [process.stdin, process.stdout];
+    const descriptors = streams.map((stream) => Object.getOwnPropertyDescriptor(stream, 'isTTY'));
+    streams.forEach((stream) =>
+      Object.defineProperty(stream, 'isTTY', { value: true, configurable: true }),
+    );
     try {
-      await runCommand(buildCommand, [
-        'subscription', 'tokenplan', 'status',
-      ]);
-      // TUI mode should invoke renderInteractive or renderWithInk
-      expect(renderInteractiveSpy.mock.calls.length + renderWithInkSpy.mock.calls.length).toBeGreaterThan(0);
+      const result = await runCommand(buildCommand, ['subscription', 'tokenplan', 'status']);
+      expect(result.exitCode).toBeUndefined();
+      expect(lastRenderedFrame()).toContain('TOKEN PLAN STATUS');
+      expect(renderWithInkSpy).toHaveBeenCalledTimes(1);
+      expect(renderInteractiveSpy).not.toHaveBeenCalled();
     } finally {
-      Object.defineProperty(process.stdout, 'isTTY', { value: originalIsTTY, configurable: true });
+      streams.forEach((stream, index) => {
+        const descriptor = descriptors[index];
+        if (descriptor) Object.defineProperty(stream, 'isTTY', descriptor);
+        else Reflect.deleteProperty(stream, 'isTTY');
+      });
+    }
+  });
+
+  it('passes command cancellation into the active query and exits on external SIGINT', async () => {
+    const streams = [process.stdin, process.stdout];
+    const descriptors = streams.map((stream) => Object.getOwnPropertyDescriptor(stream, 'isTTY'));
+    streams.forEach((stream) =>
+      Object.defineProperty(stream, 'isTTY', { value: true, configurable: true }),
+    );
+    let markStarted: () => void = () => {};
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    let release: () => void = () => {};
+    let signal: AbortSignal | undefined;
+    holder.subscriptionTokenPlanService.getTokenPlanStatus.mockImplementationOnce(
+      (options: { signal: AbortSignal }) => {
+        signal = options.signal;
+        return new Promise<TokenPlanStatusResult>((resolve, reject) => {
+          release = () => resolve(makeFullResult());
+          signal?.addEventListener(
+            'abort',
+            () => reject(new DOMException('Mock query interrupted', 'AbortError')),
+            { once: true },
+          );
+          markStarted();
+        });
+      },
+    );
+    const pending = runCommand(buildCommand, [
+      'subscription',
+      'tokenplan',
+      'status',
+      '--format',
+      'table',
+    ]);
+    try {
+      await started;
+      expect(signal).toBeInstanceOf(AbortSignal);
+      expect(signal).toBe(
+        holder.subscriptionTokenPlanService.getTokenPlanStatus.mock.calls[0]?.[0].signal,
+      );
+      process.emit('SIGINT');
+      const result = await pending;
+      expect(signal?.aborted).toBe(true);
+      expect(result.exitCode).toBe(130);
+      expect(result.stderr).toContain('cancelled');
+      expect(renderWithInkSpy).not.toHaveBeenCalled();
+      expect(renderInteractiveSpy).not.toHaveBeenCalled();
+    } finally {
+      release();
+      await pending;
+      streams.forEach((stream, index) => {
+        const descriptor = descriptors[index];
+        if (descriptor) Object.defineProperty(stream, 'isTTY', descriptor);
+        else Reflect.deleteProperty(stream, 'isTTY');
+      });
     }
   });
 
@@ -241,7 +326,11 @@ describe('subscription tokenplan status command', () => {
       new Error('Connection refused'),
     );
     const r = await runCommand(buildCommand, [
-      'subscription', 'tokenplan', 'status', '--format', 'json',
+      'subscription',
+      'tokenplan',
+      'status',
+      '--format',
+      'json',
     ]);
     expect(r.exitCode).toBe(1);
   });
@@ -259,9 +348,8 @@ describe('subscription tokenplan status — auth failure', () => {
       },
     }));
 
-    const { subscriptionTokenPlanStatusAction: freshAction } = await import(
-      '../../../src/commands/subscription/tokenplan/status.js'
-    );
+    const { subscriptionTokenPlanStatusAction: freshAction } =
+      await import('../../../src/commands/subscription/tokenplan/status.js');
 
     function localBuildCommand(program: import('commander').Command) {
       const sub = program.command('subscription');
@@ -272,7 +360,11 @@ describe('subscription tokenplan status — auth failure', () => {
 
     holder.subscriptionTokenPlanService.getTokenPlanStatus.mockResolvedValue(makeFullResult());
     const r = await runCommand(localBuildCommand, [
-      'subscription', 'tokenplan', 'status', '--format', 'json',
+      'subscription',
+      'tokenplan',
+      'status',
+      '--format',
+      'json',
     ]);
     expect(r.exitCode).toBe(1);
   });

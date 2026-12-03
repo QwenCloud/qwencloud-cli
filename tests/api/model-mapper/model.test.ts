@@ -52,11 +52,26 @@ function makeApiItem(overrides: Partial<ApiModelItem> = {}): ApiModelItem {
       },
     },
     Supports: {
-      Sft: false, App: false, Dpo: false, WorkflowText: false, CheckpointImport: false,
-      WorkflowMultimodal: false, Cpt: false, Inference: true, Workflow: false, Deploy: false,
-      SelfServiceLimitIncrease: false, Experience: true, SellingByQpm: false, AppV1: false,
-      ExperienceUpcoming: false, AppV2: false, DisplayQpmLimit: true, Tokenizer: true,
-      Eval: false, FineTune: false,
+      Sft: false,
+      App: false,
+      Dpo: false,
+      WorkflowText: false,
+      CheckpointImport: false,
+      WorkflowMultimodal: false,
+      Cpt: false,
+      Inference: true,
+      Workflow: false,
+      Deploy: false,
+      SelfServiceLimitIncrease: false,
+      Experience: true,
+      SellingByQpm: false,
+      AppV1: false,
+      ExperienceUpcoming: false,
+      AppV2: false,
+      DisplayQpmLimit: true,
+      Tokenizer: true,
+      Eval: false,
+      FineTune: false,
     },
     Permissions: { Inference: true },
     Features: [],
@@ -219,9 +234,7 @@ describe('mapApiModelToModel pricing summary', () => {
 
   it('image pricing → billing_type "image", cheapest_output from per_image', () => {
     const item = makeApiItem({
-      Prices: [
-        { Type: 'image_number', Price: '0.03', PriceUnit: 'USD/image', PriceName: 'Image' },
-      ],
+      Prices: [{ Type: 'image_number', Price: '0.03', PriceUnit: 'USD/image', PriceName: 'Image' }],
     });
     const m = mapApiModelToModel(item, false);
     expect(m.pricing!.summary).toMatchObject({
@@ -234,7 +247,12 @@ describe('mapApiModelToModel pricing summary', () => {
   it('TTS (per_character) pricing → billing_type "character"', () => {
     const item = makeApiItem({
       Prices: [
-        { Type: 'cosy_tts_number', Price: '0.70', PriceUnit: 'USD/1K characters', PriceName: 'TTS' },
+        {
+          Type: 'cosy_tts_number',
+          Price: '0.70',
+          PriceUnit: 'USD/1K characters',
+          PriceName: 'TTS',
+        },
       ],
     });
     const m = mapApiModelToModel(item, false);
@@ -338,7 +356,12 @@ describe('mapApiModelToModel pricing summary', () => {
       Prices: [
         { Type: 'input_token', Price: '0.50', PriceUnit: 'USD/1M tokens', PriceName: 'TextIn' },
         { Type: 'output_token', Price: '3.00', PriceUnit: 'USD/1M tokens', PriceName: 'Out' },
-        { Type: 'vision_input_token', Price: '1.00', PriceUnit: 'USD/1M tokens', PriceName: 'VisIn' },
+        {
+          Type: 'vision_input_token',
+          Price: '1.00',
+          PriceUnit: 'USD/1M tokens',
+          PriceName: 'VisIn',
+        },
       ],
     });
     const m = mapApiModelToModel(item, false);
@@ -353,10 +376,30 @@ describe('mapApiModelToModel pricing summary', () => {
   it('Omni model (omni_audio + omni_no_audio) → "Text mode" + "Audio mode" tiers', () => {
     const item = makeApiItem({
       Prices: [
-        { Type: 'omni_no_audio_input_token', Price: '0.40', PriceUnit: 'USD/1M tokens', PriceName: 'NoAudioIn' },
-        { Type: 'omni_no_audio_output_token', Price: '0.80', PriceUnit: 'USD/1M tokens', PriceName: 'NoAudioOut' },
-        { Type: 'omni_audio_input_token', Price: '1.50', PriceUnit: 'USD/1M tokens', PriceName: 'AudioIn' },
-        { Type: 'omni_audio_output_token', Price: '3.00', PriceUnit: 'USD/1M tokens', PriceName: 'AudioOut' },
+        {
+          Type: 'omni_no_audio_input_token',
+          Price: '0.40',
+          PriceUnit: 'USD/1M tokens',
+          PriceName: 'NoAudioIn',
+        },
+        {
+          Type: 'omni_no_audio_output_token',
+          Price: '0.80',
+          PriceUnit: 'USD/1M tokens',
+          PriceName: 'NoAudioOut',
+        },
+        {
+          Type: 'omni_audio_input_token',
+          Price: '1.50',
+          PriceUnit: 'USD/1M tokens',
+          PriceName: 'AudioIn',
+        },
+        {
+          Type: 'omni_audio_output_token',
+          Price: '3.00',
+          PriceUnit: 'USD/1M tokens',
+          PriceName: 'AudioOut',
+        },
       ],
     });
     const m = mapApiModelToModel(item, false);
@@ -371,8 +414,18 @@ describe('mapApiModelToModel pricing summary', () => {
   it('Thinking-only LLM → adds "Thinking mode" tier', () => {
     const item = makeApiItem({
       Prices: [
-        { Type: 'thinking_input_token', Price: '2.00', PriceUnit: 'USD/1M tokens', PriceName: 'TIn' },
-        { Type: 'thinking_output_token', Price: '6.00', PriceUnit: 'USD/1M tokens', PriceName: 'TOut' },
+        {
+          Type: 'thinking_input_token',
+          Price: '2.00',
+          PriceUnit: 'USD/1M tokens',
+          PriceName: 'TIn',
+        },
+        {
+          Type: 'thinking_output_token',
+          Price: '6.00',
+          PriceUnit: 'USD/1M tokens',
+          PriceName: 'TOut',
+        },
       ],
     });
     const m = mapApiModelToModel(item, false);
@@ -500,8 +553,20 @@ describe('Discount handling', () => {
   it('applies Discount multiplier to video pricing', () => {
     const item = makeApiItem({
       Prices: [
-        { Type: 'video_ratio_720p', Price: '0.14', PriceUnit: 'USD/second', PriceName: '720p', Discount: '0.8' },
-        { Type: 'video_ratio_1080p', Price: '0.24', PriceUnit: 'USD/second', PriceName: '1080p', Discount: '0.8' },
+        {
+          Type: 'video_ratio_720p',
+          Price: '0.14',
+          PriceUnit: 'USD/second',
+          PriceName: '720p',
+          Discount: '0.8',
+        },
+        {
+          Type: 'video_ratio_1080p',
+          Price: '0.24',
+          PriceUnit: 'USD/second',
+          PriceName: '1080p',
+          Discount: '0.8',
+        },
       ],
     });
     const m = mapApiModelToModel(item, false);
@@ -516,8 +581,20 @@ describe('Discount handling', () => {
   it('applies Discount multiplier to LLM token pricing', () => {
     const item = makeApiItem({
       Prices: [
-        { Type: 'input_token', Price: '2.00', PriceUnit: 'USD/1M tokens', PriceName: 'Input', Discount: '0.5' },
-        { Type: 'output_token', Price: '6.00', PriceUnit: 'USD/1M tokens', PriceName: 'Output', Discount: '0.5' },
+        {
+          Type: 'input_token',
+          Price: '2.00',
+          PriceUnit: 'USD/1M tokens',
+          PriceName: 'Input',
+          Discount: '0.5',
+        },
+        {
+          Type: 'output_token',
+          Price: '6.00',
+          PriceUnit: 'USD/1M tokens',
+          PriceName: 'Output',
+          Discount: '0.5',
+        },
       ],
     });
     const m = mapApiModelToModel(item, false);
@@ -527,8 +604,20 @@ describe('Discount handling', () => {
   it('ignores invalid Discount values', () => {
     const item = makeApiItem({
       Prices: [
-        { Type: 'input_token', Price: '2.00', PriceUnit: 'USD/1M tokens', PriceName: 'Input', Discount: '1.5' },
-        { Type: 'output_token', Price: '6.00', PriceUnit: 'USD/1M tokens', PriceName: 'Output', Discount: '0' },
+        {
+          Type: 'input_token',
+          Price: '2.00',
+          PriceUnit: 'USD/1M tokens',
+          PriceName: 'Input',
+          Discount: '1.5',
+        },
+        {
+          Type: 'output_token',
+          Price: '6.00',
+          PriceUnit: 'USD/1M tokens',
+          PriceName: 'Output',
+          Discount: '0',
+        },
       ],
     });
     const m = mapApiModelToModel(item, false);

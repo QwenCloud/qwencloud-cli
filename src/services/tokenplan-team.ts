@@ -9,6 +9,7 @@ import type {
   TokenPlanSeatTypeSummary,
   TokenPlanAutoRenew,
   TokenPlanRenewable,
+  TokenPlanSeatTotal,
 } from '../types/tokenplan-subscription.js';
 import { site } from '../site.js';
 import { DecimalAmount } from '../utils/decimal-amount.js';
@@ -42,6 +43,45 @@ function statusCreditDecimal(value: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+export function parseTeamSeatTotal(
+  value: unknown,
+  diagnostics: SubscriptionDiagnostic[],
+): TokenPlanSeatTotal | null {
+  const raw = subscriptionObject(value);
+  const summary = raw && Object.hasOwn(raw, 'Data') ? subscriptionObject(raw.Data) : raw;
+  if (!summary) return null;
+  const supportedUnit = hasConsistentCreditUnits(raw, summary);
+  const decimal = (value: unknown): string | null => {
+    const parsed = statusCreditDecimal(value);
+    return parsed === null ? null : typeof value === 'string' ? value : parsed;
+  };
+  const total: TokenPlanSeatTotal = {
+    seats: subscriptionInteger(summary.TotalCount),
+    totalValue: supportedUnit ? decimal(summary.TotalValue) : null,
+    surplusValue: supportedUnit ? decimal(summary.TotalSurplusValue) : null,
+    unit: 'Credits',
+  };
+  if (summary.TotalCount != null && total.seats === null)
+    diagnostics.push(subscriptionDiagnostic('GetSubscriptionSummary', 'InvalidSeatCount'));
+  let invalidAmount =
+    !supportedUnit ||
+    (summary.TotalValue != null && total.totalValue === null) ||
+    (summary.TotalSurplusValue != null && total.surplusValue === null);
+  if (
+    total.totalValue !== null &&
+    total.surplusValue !== null &&
+    DecimalAmount.parse(total.surplusValue).compare(DecimalAmount.parse(total.totalValue)) > 0
+  ) {
+    total.surplusValue = null;
+    invalidAmount = true;
+  }
+  if (invalidAmount)
+    diagnostics.push(subscriptionDiagnostic('GetSubscriptionSummary', 'InvalidFields'));
+  return total.seats !== null || total.totalValue !== null || total.surplusValue !== null
+    ? total
+    : null;
 }
 
 function isCreditsEquity(item: Record<string, unknown> | null): boolean {
@@ -512,25 +552,7 @@ export function enrichTeamTokenPlan(
   const groups = seat
     ? buildTeamSeatGroups(seat, result.diagnostics, result.autoRenew?.enabled ?? null, creditCache)
     : [];
-  const total = summary
-    ? {
-        seats: subscriptionInteger(summary.TotalCount),
-        totalValue: subscriptionDecimal(summary.TotalValue),
-        surplusValue: subscriptionDecimal(summary.TotalSurplusValue),
-        unit: 'Credits',
-      }
-    : null;
-  if (
-    summary &&
-    [summary.TotalValue, summary.TotalSurplusValue].some(
-      (value) => value !== undefined && value !== null && subscriptionDecimal(value) === null,
-    )
-  )
-    result.diagnostics.push(subscriptionDiagnostic('GetSubscriptionSummary', 'InvalidFields'));
-  const knownTotal =
-    total && (total.seats !== null || total.totalValue !== null || total.surplusValue !== null)
-      ? total
-      : null;
+  const knownTotal = summary ? parseTeamSeatTotal(summaryRaw, result.diagnostics) : null;
   result.seatSummary =
     (seat && Array.isArray(seat.SubscriptionGroupList)) || knownTotal
       ? { groups, total: knownTotal }

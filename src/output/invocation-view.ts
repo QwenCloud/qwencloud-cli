@@ -5,9 +5,6 @@
  * so the presentation rules live here once instead of in seven command files:
  *   - `--format json`  -> the raw envelope, for Agent pipelines.
  *   - text / table     -> a short summary plus a dim trailing meta line.
- *
- * The PRD fixes *which fields* appear; the exact colouring/alignment is left to
- * the implementation, so we keep it to two-space indentation and dim accents.
  */
 
 import { outputJSON, outputText } from './format.js';
@@ -98,10 +95,8 @@ export function readImages(data: Record<string, unknown>): Artifact[] {
  * Trailing status line, e.g.
  *   `model qwen-image-2.0 · size 2048*2048 · request_id d0250a3d-...`
  *
- * `extra` segments are appended after `model` and before `request_id`, which is
- * the ordering the PRD examples use. Empty segments are dropped rather than
- * rendered blank. The request id is printed in full so it stays copy-pasteable
- * into a bug report.
+ * Nonempty `extra` segments appear between `model` and `request_id`.
+ * The full request ID can be copied into a bug report.
  */
 export function metaFooter(
   meta: SuccessEnvelope['meta'],
@@ -127,7 +122,6 @@ export function tokenSegment(usage: Record<string, unknown> | undefined): string
   return `tokens ${parts.join(' / ')}`;
 }
 
-/** Indent a detail line by two spaces, as the PRD examples do. */
 export function detail(line: string): string {
   return `  ${line}`;
 }

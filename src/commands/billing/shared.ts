@@ -1,6 +1,7 @@
 import type { BreakdownGroupBy, ChargeType } from '../../types/billing-extra.js';
 import { CliError } from '../../utils/errors.js';
 import { EXIT_CODES } from '../../utils/exit-codes.js';
+import { integerOption } from '../../utils/integer-option.js';
 
 type AnalysisGranularity = 'day' | 'month';
 
@@ -22,7 +23,7 @@ function invalidEnum(flag: string, value: string, valid: readonly string[]): nev
 }
 
 export function parseGroupBy(raw: unknown, fallback: BreakdownGroupBy = 'model'): BreakdownGroupBy {
-  if (raw === undefined || raw === null || raw === '') return fallback;
+  if (raw === undefined) return fallback;
   if (typeof raw === 'string' && (VALID_GROUP_BY as string[]).includes(raw)) {
     return raw as BreakdownGroupBy;
   }
@@ -30,8 +31,8 @@ export function parseGroupBy(raw: unknown, fallback: BreakdownGroupBy = 'model')
 }
 
 export function parseChargeType(raw: unknown, fallback: ChargeType = 'all'): ChargeType {
-  if (raw === undefined || raw === null || raw === '') return fallback;
-  if (typeof raw === 'string' && raw in CHARGE_TYPE_MAP) {
+  if (raw === undefined) return fallback;
+  if (typeof raw === 'string' && Object.hasOwn(CHARGE_TYPE_MAP, raw)) {
     return CHARGE_TYPE_MAP[raw];
   }
   invalidEnum('charge-type', String(raw), VALID_CHARGE_INPUT);
@@ -41,7 +42,7 @@ export function parseGranularity(
   raw: unknown,
   fallback: AnalysisGranularity = 'day',
 ): AnalysisGranularity {
-  if (raw === undefined || raw === null || raw === '') return fallback;
+  if (raw === undefined) return fallback;
   if (typeof raw === 'string' && (VALID_GRANULARITY as string[]).includes(raw)) {
     return raw as AnalysisGranularity;
   }
@@ -50,23 +51,21 @@ export function parseGranularity(
 
 export function defaultMonthRange(): { from: string; to: string } {
   const now = new Date();
-  const yyyy = now.getFullYear();
-  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const yyyy = now.getUTCFullYear();
+  const mm = String(now.getUTCMonth() + 1).padStart(2, '0');
   return { from: `${yyyy}-${mm}-01`, to: formatYMD(now) };
 }
 
 export function defaultCurrentMonthCycle(): { from: string; to: string } {
   const now = new Date();
-  const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const ym = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
   return { from: ym, to: ym };
 }
 
 export function clampTop(raw: unknown, fallback = 10): number {
-  const n = typeof raw === 'number' ? raw : Number(raw);
-  if (!Number.isFinite(n) || n <= 0) return fallback;
-  return Math.min(100, Math.trunc(n));
+  return integerOption(raw, '--top', fallback, 20);
 }
 
 function formatYMD(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
 }

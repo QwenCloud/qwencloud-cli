@@ -37,7 +37,9 @@ function makeFqInstanceItem(overrides: Partial<FqInstanceItem> = {}): FqInstance
 
 function makeCachedFetcher() {
   const mock = {
-    getOrFetch: vi.fn(async (_key: string, _ttl: number, fetcher: () => Promise<unknown>) => fetcher()),
+    getOrFetch: vi.fn(async (_key: string, _ttl: number, fetcher: () => Promise<unknown>) =>
+      fetcher(),
+    ),
     invalidate: vi.fn(),
   };
   return mock as unknown as CachedFetcher & typeof mock;
@@ -78,7 +80,10 @@ describe('FreetierService', () => {
   beforeEach(() => {
     apiClient = makeMockApiClient();
     cache = makeCachedFetcher();
-    service = new FreetierService(apiClient as unknown as ApiClient, cache as unknown as CachedFetcher);
+    service = new FreetierService(
+      apiClient as unknown as ApiClient,
+      cache as unknown as CachedFetcher,
+    );
 
     // Mock global fetch for fetchModelMapping CDN calls
     fetchSpy = vi.fn();
@@ -368,7 +373,14 @@ describe('FreetierService', () => {
     });
 
     it('returns remembered quota after rememberQuota', () => {
-      const quota = { remaining: 100, total: 200, unit: 'tokens', used_pct: 50, status: 'valid' as const, resetDate: null };
+      const quota = {
+        remaining: 100,
+        total: 200,
+        unit: 'tokens',
+        used_pct: 50,
+        status: 'valid' as const,
+        resetDate: null,
+      };
       service.rememberQuota('tpl-x', quota);
 
       expect(service.peekCachedQuota('tpl-x')).toEqual(quota);

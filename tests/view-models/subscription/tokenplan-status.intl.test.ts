@@ -65,7 +65,7 @@ describe('Selected subscription view models', () => {
       const output = stripAnsi(instance.lastFrame() ?? '');
       expect(output).toMatch(/individual-end\n[^\S\n]*\n\s*Team/);
       expect(output).not.toMatch(/individual-end\n[^\S\n]*\n[^\S\n]*\n\s*Team/);
-      expect(output).toMatch(/team-end$/);
+      expect(output).toMatch(/team-end\n\nNote: Times: UTC \(UTC\+0\)\.$/);
     } finally {
       instance.unmount();
     }

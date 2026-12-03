@@ -1,14 +1,6 @@
 /**
- * Re-export integrity test for the model-mapper bucket file.
- *
- * iter-4 splits `src/api/model-mapper.ts` into a directory with multiple
- * slice files. The directory's `index.ts` MUST re-export the four named
- * functions that downstream services (`models-service`, `freetier-service`)
- * depend on, with the original signatures preserved.
- *
- * This file does NOT re-test behaviour — slice tests own that. The single
- * job here is structural: every public symbol promised by scope §1.B
- * remains reachable through the bucket import.
+ * Verify that services can import the four model-mapper functions from the
+ * module entry point.
  */
 import { describe, it, expect } from 'vitest';
 import * as ModelMapper from '../../../src/api/model-mapper/index.js';
@@ -30,7 +22,7 @@ describe('model-mapper bucket re-export integrity', () => {
     expect(typeof ModelMapper.mapFqInstanceToQuota).toBe('function');
   });
 
-  it('exposes the full set of names required by scope §1.B', () => {
+  it('exposes all four model-mapper functions by name', () => {
     const exposed = Object.keys(ModelMapper).sort();
     const required = [
       'flattenApiModels',

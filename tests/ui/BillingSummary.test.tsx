@@ -55,10 +55,10 @@ describe('BillingSummary (rendered)', () => {
   });
 
   it('respects ViewContext currency (CNY)', () => {
-    const vm = buildBillingSummaryViewModel(
-      makeSummary({ currency: 'CNY' }),
-      { ...ctx, currency: 'CNY' },
-    );
+    const vm = buildBillingSummaryViewModel(makeSummary({ currency: 'CNY' }), {
+      ...ctx,
+      currency: 'CNY',
+    });
     const out = frame(<BillingSummaryInk vm={vm} />);
     expect(out.includes('CNY') || out.includes('¥')).toBe(true);
   });
@@ -66,7 +66,9 @@ describe('BillingSummary (rendered)', () => {
   it('renders zero values without falling back to em-dash', () => {
     const vm = buildBillingSummaryViewModel(
       makeSummary({
-        cycles: [{ billingCycle: '2026-04', pretaxAmount: '0.00', tax: '0.00', aftertaxAmount: '0.00' }],
+        cycles: [
+          { billingCycle: '2026-04', pretaxAmount: '0.00', tax: '0.00', aftertaxAmount: '0.00' },
+        ],
         totals: { pretaxAmount: '0.00', tax: '0.00', aftertaxAmount: '0.00' },
       }),
       ctx,

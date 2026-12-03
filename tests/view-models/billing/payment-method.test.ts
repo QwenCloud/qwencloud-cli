@@ -36,12 +36,24 @@ function makeResult(overrides: Partial<PaymentMethodsResult> = {}): PaymentMetho
 
 describe('buildPaymentMethodListViewModel — CardBrand merge', () => {
   it('merges CardBrand into type as "PaymentTypeName (CardBrand)"', () => {
-    const vm = buildPaymentMethodListViewModel(makeResult({
-      items: [
-        { paymentTypeName: 'Credit Card', cardBrand: 'CREDIT', paymentMethodName: '****0011', status: 'VALID' },
-        { paymentTypeName: 'Credit Card', cardBrand: 'DEBIT', paymentMethodName: '****0022', status: 'VALID' },
-      ],
-    }));
+    const vm = buildPaymentMethodListViewModel(
+      makeResult({
+        items: [
+          {
+            paymentTypeName: 'Credit Card',
+            cardBrand: 'CREDIT',
+            paymentMethodName: '****0011',
+            status: 'VALID',
+          },
+          {
+            paymentTypeName: 'Credit Card',
+            cardBrand: 'DEBIT',
+            paymentMethodName: '****0022',
+            status: 'VALID',
+          },
+        ],
+      }),
+    );
     expect(vm.rows[0].type).toBe('Credit Card (CREDIT)');
     expect(vm.rows[1].type).toBe('Credit Card (DEBIT)');
   });
@@ -87,7 +99,12 @@ describe('buildPaymentMethodListViewModel — Status color mapping', () => {
     const vm = buildPaymentMethodListViewModel(
       makeResult({
         items: [
-          { paymentTypeName: 'Credit Card', cardBrand: 'CREDIT', paymentMethodName: '****0011', status: 'VALID' },
+          {
+            paymentTypeName: 'Credit Card',
+            cardBrand: 'CREDIT',
+            paymentMethodName: '****0011',
+            status: 'VALID',
+          },
         ],
       }),
     );
@@ -110,8 +127,18 @@ describe('buildPaymentMethodListViewModel — VALID-only filtering', () => {
     const vm = buildPaymentMethodListViewModel(
       makeResult({
         items: [
-          { paymentTypeName: 'Credit Card', cardBrand: 'CREDIT', paymentMethodName: '****0033', status: 'EXPIRED' },
-          { paymentTypeName: 'Credit Card', cardBrand: 'DEBIT', paymentMethodName: '****0044', status: 'INVALID' },
+          {
+            paymentTypeName: 'Credit Card',
+            cardBrand: 'CREDIT',
+            paymentMethodName: '****0033',
+            status: 'EXPIRED',
+          },
+          {
+            paymentTypeName: 'Credit Card',
+            cardBrand: 'DEBIT',
+            paymentMethodName: '****0044',
+            status: 'INVALID',
+          },
         ],
       }),
     );
@@ -122,8 +149,17 @@ describe('buildPaymentMethodListViewModel — VALID-only filtering', () => {
     const vm = buildPaymentMethodListViewModel(
       makeResult({
         items: [
-          { paymentTypeName: 'Credit Card', cardBrand: 'CREDIT', paymentMethodName: '****0011', status: 'VALID' },
-          { paymentTypeName: 'PayTestType', paymentMethodName: 'user@mock-api.test.qwencloud.com', status: 'VALID' },
+          {
+            paymentTypeName: 'Credit Card',
+            cardBrand: 'CREDIT',
+            paymentMethodName: '****0011',
+            status: 'VALID',
+          },
+          {
+            paymentTypeName: 'PayTestType',
+            paymentMethodName: 'user@mock-api.test.qwencloud.com',
+            status: 'VALID',
+          },
         ],
       }),
     );
@@ -137,11 +173,18 @@ describe('buildPaymentMethodListViewModel — VALID-only filtering', () => {
 
 describe('buildPaymentMethodListViewModel — row fields', () => {
   it('preserves the masked card number in the number field', () => {
-    const vm = buildPaymentMethodListViewModel(makeResult({
-      items: [
-        { paymentTypeName: 'Credit Card', cardBrand: 'CREDIT', paymentMethodName: '000000******0001', status: 'VALID' },
-      ],
-    }));
+    const vm = buildPaymentMethodListViewModel(
+      makeResult({
+        items: [
+          {
+            paymentTypeName: 'Credit Card',
+            cardBrand: 'CREDIT',
+            paymentMethodName: '000000******0001',
+            status: 'VALID',
+          },
+        ],
+      }),
+    );
     expect(vm.rows[0].number).toBe('000000******0001');
   });
 

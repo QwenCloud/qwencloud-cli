@@ -18,6 +18,7 @@ vi.mock('../../src/site.js', () => ({
         teams: 'sfm_tokenplanteams_dp_intl',
         personal: 'sfm_tokenplanpersonal_dp_intl',
         addon: 'sfm_tokenplanteamsaddon_dp_intl',
+        soloAddon: 'sfm_tokenplansoloaddon_public_intl',
       },
     },
   },
@@ -50,7 +51,9 @@ function makeFrInstanceItem(overrides: Partial<FrInstanceItem> = {}): FrInstance
 
 function makeCachedFetcher(): CachedFetcher {
   return {
-    getOrFetch: vi.fn((_key: string, _ttl: number, fetcher: () => Promise<unknown>) => fetcher()) as CachedFetcher['getOrFetch'],
+    getOrFetch: vi.fn((_key: string, _ttl: number, fetcher: () => Promise<unknown>) =>
+      fetcher(),
+    ) as CachedFetcher['getOrFetch'],
     invalidate: vi.fn(),
   };
 }
@@ -431,7 +434,10 @@ describe('TokenplanService', () => {
           Data: {
             PlanName: 'Team Plan',
             SubscriptionGroupList: [
-              { SpecType: 'standard', EquityList: [{ TotalValue: '100000', SurplusValue: '80000' }] },
+              {
+                SpecType: 'standard',
+                EquityList: [{ TotalValue: '100000', SurplusValue: '80000' }],
+              },
             ],
           },
         } as GetSeatSubscriptionSummaryResponse)
@@ -454,7 +460,9 @@ describe('TokenplanService', () => {
         // gray check fails
         .mockRejectedValueOnce(new Error('network error'))
         // legacy path: teams, personal, addon
-        .mockResolvedValueOnce({ Data: [makeFrInstanceItem({ Status: { Code: 'valid' } })] } as FrInstanceResponse)
+        .mockResolvedValueOnce({
+          Data: [makeFrInstanceItem({ Status: { Code: 'valid' } })],
+        } as FrInstanceResponse)
         .mockResolvedValueOnce({ Data: [] } as FrInstanceResponse)
         .mockResolvedValueOnce({ Data: [] } as FrInstanceResponse);
 

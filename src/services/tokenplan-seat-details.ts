@@ -7,22 +7,45 @@ import type {
 } from '../types/tokenplan-subscription.js';
 import {
   safeSubscriptionDiagnostic,
+  safeSubscriptionError,
   subscriptionProtocolDiagnostic,
 } from './subscription-diagnostics.js';
-import { createCsDataBudget, awaitCsDataOperation } from '../auth/cs-data-session.js';
+import { BillingQueryContext, protocolError } from './billing-query.js';
+import { CliError } from '../utils/errors.js';
+import { DecimalAmount } from '../utils/decimal-amount.js';
+import { hasConsistentCreditUnits } from './tokenplan-credit-units.js';
+import type {
+  ListTokenPlanSeatsParams,
+  TokenPlanSeatItem,
+  TokenPlanSeatConfig,
+  TokenPlanSeatCycle,
+  TokenPlanSeatsResult,
+  TokenPlanSeatStatusFilter,
+} from '../types/tokenplan-subscription.js';
+import type { SubscriptionDiagnostic } from '../types/subscription.js';
 import {
   subscriptionDecimal,
   subscriptionInteger,
   subscriptionObject,
 } from './tokenplan-individual.js';
-import { hasConsistentCreditUnits } from './tokenplan-credit-units.js';
+import { subscriptionTimestamp } from './tokenplan-individual.js';
 
 const API = 'GetSubscriptionDetail';
 const PAGE_SIZE = 100;
-const MAX_PAGES = 10;
+const MAX_PAGES = 200;
+const SEAT_API = 'GetSubscriptionSeatDetails';
 const SPEC_TYPES = new Set(['standard', 'pro', 'max']);
 const STATUSES = new Set(['CREATING', 'NORMAL', 'LIMIT', 'RELEASE', 'STOP', 'REFUNDED']);
 const HISTORICAL_STATUSES = new Set(['RELEASE', 'STOP', 'REFUNDED']);
+const SEAT_STATUS_FILTERS: Record<Exclude<TokenPlanSeatStatusFilter, 'all'>, readonly string[]> = {
+  active: ['CREATING', 'NORMAL', 'LIMIT'],
+  expired: ['RELEASE', 'STOP'],
+  refunded: ['REFUNDED'],
+};
+
+function collectionError(message: string, diagnosticCode: string): CliError {
+  return Object.assign(protocolError(message), { seatDiagnosticCode: diagnosticCode });
+}
 
 function withFieldCompleteness(details: TokenPlanSeatDetails): TokenPlanSeatDetails {
   const missingFields = details.items.some(
@@ -132,6 +155,17 @@ function nonempty(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
+function seatCredits(value: unknown): string | null {
+  if (typeof value !== 'number') return subscriptionDecimal(value);
+  // Preserve exact strings; numeric Credits use the existing bounded API decimal parser.
+  if (value === 0) return '0';
+  try {
+    return DecimalAmount.fromApi(value).toCanonicalString();
+  } catch {
+    return null;
+  }
+}
+
 function exceeds(remaining: string, total: string): boolean {
   const [ri = '0', rf = ''] = remaining.split('.');
   const [ti = '0', tf = ''] = total.split('.');
@@ -141,103 +175,248 @@ function exceeds(remaining: string, total: string): boolean {
   return rf.padEnd(precision, '0') > tf.padEnd(precision, '0');
 }
 
-function parseSeat(
-  entry: Record<string, unknown>,
-  instanceCode: string,
-  diagnostics: TokenPlanSeatDetails['diagnostics'],
-): TokenPlanSeatDetail {
-  const spec = nonempty(entry.SpecType)?.toLowerCase();
-  const status = nonempty(entry.Status)?.toUpperCase();
+interface CanonicalSeat {
+  source: Record<string, unknown>;
+  detail: TokenPlanSeatDetail;
+  equity: Record<string, unknown> | null;
+  legacy?: Record<string, unknown>;
+}
+
+function diagnostic(api: string, code: string): SubscriptionDiagnostic {
+  const messages: Record<string, string> = {
+    EquityListEmpty: 'Seat Credits entitlement is unavailable.',
+    IncompleteFields: 'Seat type, status or assignment could not be verified.',
+    IncompleteCredits: 'Seat Credits amounts could not be verified.',
+    MemberNameUnavailable: 'Some member display names are unavailable; member IDs are shown.',
+    LegacySeatConflict: 'Seat details disagree with the compatibility response.',
+    MissingLegacySeat: 'Some compatibility seat details are unavailable.',
+    ConfigParseFailed: 'Seat subscription configuration could not be read.',
+    SeatTimeUnavailable: 'Some seat validity times could not be verified.',
+  };
+  return subscriptionProtocolDiagnostic(
+    api,
+    code,
+    messages[code] ?? 'Seat information could not be verified.',
+  );
+}
+
+function addDiagnostic(
+  list: SubscriptionDiagnostic[],
+  api: string,
+  code: string,
+  instanceCode?: string,
+): void {
+  const entry = diagnostic(api, code);
+  if (instanceCode) entry.errorMessage += ` Instance: ${JSON.stringify(instanceCode)}.`;
+  if (
+    !list.some(
+      (item) =>
+        item.api === api && item.errorCode === code && item.errorMessage === entry.errorMessage,
+    )
+  ) {
+    list.push(entry);
+  }
+}
+
+/** Shared Credits and assignment parser for the seats list and both status commands. */
+function parseSeat(entry: Record<string, unknown>): CanonicalSeat {
   const equities = Array.isArray(entry.EquityList)
     ? entry.EquityList.map(subscriptionObject).filter((item) => item !== null)
     : [];
-  const explicitCredits = equities.filter(
+  const credits = equities.filter(
     (item) =>
       item.EquityType === 'CREDITS' ||
       (item.EquityType === undefined && item.EquityCode === 'CREDITS'),
   );
-  const candidates = explicitCredits.length
-    ? explicitCredits
-    : equities.filter(
-        (item) =>
-          item.EquityType === undefined &&
-          item.EquityCode === undefined &&
-          hasConsistentCreditUnits(item),
-      );
-  const equity = candidates.length === 1 ? candidates[0] : null;
-  // Never pair a cycle value with a lifetime value when one cycle field is missing.
-  const cycle = equity && ('CycleTotalValue' in equity || 'CycleSurplusValue' in equity);
-  const supportedUnit = hasConsistentCreditUnits(equity, entry);
-  if (
-    equity !== null &&
-    !supportedUnit &&
-    !diagnostics.some((diagnostic) => diagnostic.errorCode === 'IncompleteCredits')
-  ) {
-    diagnostics.push(
-      subscriptionProtocolDiagnostic(
-        API,
-        'IncompleteCredits',
-        'Seat credit units are inconsistent.',
-      ),
-    );
-  }
-  const isCredits =
-    equity !== null &&
-    (equity.EquityType === undefined || equity.EquityType === 'CREDITS') &&
-    supportedUnit;
-  const totalValue = isCredits
-    ? subscriptionDecimal(cycle ? equity?.CycleTotalValue : equity?.TotalValue)
-    : null;
-  let surplusValue = isCredits
-    ? subscriptionDecimal(cycle ? equity?.CycleSurplusValue : equity?.SurplusValue)
-    : null;
-  if (totalValue !== null && surplusValue !== null && exceeds(surplusValue, totalValue)) {
+  const candidate = credits.length === 1 ? credits[0] : null;
+  const equity = candidate && hasConsistentCreditUnits(candidate, entry) ? candidate : null;
+  // Cycle values never borrow the lifetime amount or the seat validity interval.
+  const totalValue = seatCredits(equity?.CycleTotalValue);
+  let surplusValue = seatCredits(equity?.CycleSurplusValue);
+  if (totalValue !== null && surplusValue !== null && exceeds(surplusValue, totalValue))
     surplusValue = null;
-  }
+  const spec = nonempty(entry.SpecType)?.toLowerCase() ?? null;
+  const status = nonempty(entry.Status)?.toUpperCase() ?? null;
+  const assigned = nonempty(entry.AssignedStatus)?.toUpperCase();
   return {
-    instanceCode,
-    specType: spec && SPEC_TYPES.has(spec) ? spec : null,
-    status: status && STATUSES.has(status) ? status : null,
-    assignment:
-      typeof entry.MemberId === 'string'
-        ? entry.MemberId === ''
-          ? 'unassigned'
-          : entry.MemberId.trim()
-            ? 'assigned'
-            : 'unknown'
-        : 'unknown',
-    totalValue,
-    surplusValue,
+    source: entry,
+    equity,
+    detail: {
+      instanceCode: nonempty(entry.InstanceCode)!,
+      specType: spec && SPEC_TYPES.has(spec) ? spec : null,
+      // Unknown future statuses remain visible in the list and status collector.
+      status: status && STATUSES.has(status) ? status : null,
+      assignment:
+        assigned === 'ASSIGNED' ? 'assigned' : assigned === 'UNASSIGNED' ? 'unassigned' : 'unknown',
+      totalValue,
+      surplusValue,
+    },
   };
 }
 
-/** Bounded status-only collection. Partial details must never change subscription validity. */
-export async function fetchTokenPlanSeatDetails(
-  apiClient: ApiClient,
-  parent?: AbortSignal,
-): Promise<TokenPlanSeatDetails> {
-  const items: TokenPlanSeatDetail[] = [];
-  const diagnostics: TokenPlanSeatDetails['diagnostics'] = [];
-  const fieldDiagnostics: TokenPlanSeatDetails['diagnostics'] = [];
-  const identities = new Set<string>();
-  let totalCount: number | null = null;
-  let covered = false;
-  const diagnose = (code: string) => {
-    if (!diagnostics.some((d) => d.errorCode === code)) {
-      diagnostics.push(
-        subscriptionProtocolDiagnostic(API, code, 'Seat details are incomplete. Try again later.'),
+function seatFailure(code = 'TOKENPLAN_SEATS_UNAVAILABLE'): CliError {
+  return new CliError({
+    code,
+    message: 'Token Plan seats could not be loaded. Try again later.',
+    exitCode: 1,
+  });
+}
+
+async function requestSeatsPage(
+  api: ApiClient,
+  ctx: BillingQueryContext,
+  page: number,
+  size: number,
+  seatType?: string,
+  currentOnly = false,
+  statusList?: readonly string[],
+): Promise<Record<string, unknown>> {
+  const raw = subscriptionObject(
+    await ctx.run((signal) =>
+      api.callFlatApi<unknown>({
+        product: 'ModelStudio',
+        action: SEAT_API,
+        signal,
+        params: {
+          PageNo: page,
+          PageSize: size,
+          ...(seatType ? { SeatType: seatType } : {}),
+          ...(statusList || currentOnly
+            ? { StatusListStr: JSON.stringify(statusList ?? SEAT_STATUS_FILTERS.active) }
+            : {}),
+          SortType: 'GMT_MODIFIED_DESC',
+          Locale: 'en-US',
+        },
+      }),
+    ),
+  );
+  if (
+    !raw ||
+    raw.Success !== true ||
+    (raw.Code !== undefined && !['Success', 'SUCCESS', '200'].includes(String(raw.Code)))
+  )
+    throw seatFailure();
+  const inner = subscriptionObject(raw.Data);
+  if (!inner || !Array.isArray(inner.Items))
+    throw collectionError('Seat response does not contain an Items array.', 'InvalidResponse');
+  return inner;
+}
+
+function addSeats(
+  items: CanonicalSeat[],
+  list: unknown[],
+  ctx: BillingQueryContext,
+  seatType?: string,
+  statusList?: readonly string[],
+): void {
+  ctx.consumeRecords(list.length);
+  const codes = new Set(items.map((item) => item.detail.instanceCode));
+  const seatIds = new Set(
+    items.map((item) => nonempty(item.source.SeatId)).filter((value) => value !== null),
+  );
+  for (const value of list) {
+    const entry = subscriptionObject(value);
+    const code = nonempty(entry?.InstanceCode);
+    const seatId = nonempty(entry?.SeatId);
+    if (
+      !entry ||
+      !code ||
+      (entry.ProductCode !== undefined &&
+        entry.ProductCode !== site.features.tokenPlanCommodityCodes.teams)
+    ) {
+      throw collectionError('Seat identity could not be verified.', 'InvalidSeat');
+    }
+    if (seatType && nonempty(entry.SpecType)?.toLowerCase() !== seatType)
+      throw protocolError('Seat type filter could not be verified.');
+    if (statusList && !statusList.includes(nonempty(entry.Status)?.toUpperCase() ?? ''))
+      throw protocolError('Seat status filter could not be verified.');
+    if (codes.has(code) || (seatId !== null && seatIds.has(seatId))) {
+      throw collectionError(
+        'Duplicate or conflicting seat identities were returned.',
+        'DuplicateSeat',
       );
     }
-  };
+    codes.add(code);
+    if (seatId) seatIds.add(seatId);
+    items.push(parseSeat(entry));
+  }
+}
 
-  const budget = createCsDataBudget(parent, 30_000);
-  const signal = budget.signal;
+function pageTotal(inner: Record<string, unknown>, page: number, size: number): number {
+  const total = subscriptionInteger(inner.Total);
+  if (total === null)
+    throw collectionError(
+      'Seat total could not be verified.',
+      inner.Total === undefined ? 'MissingTotal' : 'InconsistentTotal',
+    );
+  if (
+    inner.PageNo !== page ||
+    inner.PageSize !== size ||
+    (inner.Items as unknown[]).length > size
+  ) {
+    throw collectionError('Seat pagination could not be verified.', 'InvalidPagination');
+  }
+  return total;
+}
+
+async function scanSeats(
+  api: ApiClient,
+  ctx: BillingQueryContext,
+  items: CanonicalSeat[],
+  seatType?: string,
+  state?: { total: number | null },
+  currentOnly = false,
+  maxPages = MAX_PAGES,
+  statusList?: readonly string[],
+): Promise<number> {
+  let total: number | null = null;
+  for (let page = 1; page <= maxPages; page++) {
+    const inner = await requestSeatsPage(
+      api,
+      ctx,
+      page,
+      PAGE_SIZE,
+      seatType,
+      currentOnly,
+      statusList,
+    );
+    const list = inner.Items as unknown[];
+    addSeats(items, list, ctx, seatType, statusList);
+    const currentTotal = pageTotal(inner, page, PAGE_SIZE);
+    if (total !== null && currentTotal !== total) {
+      if (state) state.total = null;
+      throw collectionError('Seat total changed during collection.', 'InconsistentTotal');
+    }
+    total = currentTotal;
+    if (state) state.total = total;
+    if (items.length > total || (items.length < total && list.length < PAGE_SIZE)) {
+      throw collectionError(
+        'Seat collection ended before the declared total.',
+        'IncompletePagination',
+      );
+    }
+    if (items.length === total) return total;
+  }
+  throw collectionError('Seat collection exceeded the page budget.', 'PageLimit');
+}
+
+/** Fetch only needed compatibility records; never zip pages or join by SeatId. */
+async function enrichLegacy(
+  api: ApiClient,
+  ctx: BillingQueryContext,
+  seats: CanonicalSeat[],
+  diagnostics: SubscriptionDiagnostic[],
+): Promise<void> {
+  const targets = new Map(seats.map((seat) => [seat.detail.instanceCode, seat]));
+  if (!targets.size) return;
+  const seen = new Set<string>();
+  let total: number | null = null;
+  let fetched = 0;
   try {
-    await awaitCsDataOperation(
-      (async () => {
-        for (let pageNo = 1; pageNo <= MAX_PAGES; pageNo++) {
-          signal.throwIfAborted();
-          const value = await apiClient.callFlatApi<unknown>({
+    for (let pageNo = 1; pageNo <= MAX_PAGES; pageNo++) {
+      const raw = subscriptionObject(
+        await ctx.runOptional((signal) =>
+          api.callFlatApi<unknown>({
             product: 'BssOpenAPI-V3',
             action: API,
             signal,
@@ -246,103 +425,593 @@ export async function fetchTokenPlanSeatDetails(
               pageNo,
               pageSize: PAGE_SIZE,
             },
-          });
-          // A client that ignores abort must not mutate the returned snapshot later.
-          signal.throwIfAborted();
-          const raw = subscriptionObject(value);
+          }),
+        ),
+      );
+      if (
+        !raw ||
+        raw.Success === false ||
+        (raw.Code !== undefined && !['Success', 'SUCCESS', '200'].includes(String(raw.Code)))
+      )
+        throw seatFailure();
+      const inner = subscriptionObject(raw.Data);
+      const list = Array.isArray(raw.Data) ? raw.Data : inner?.SubscriptionList;
+      if (!Array.isArray(list))
+        throw protocolError('Legacy seat compatibility response is invalid.');
+      ctx.consumeRecords(list.length, { optional: true });
+      const currentTotal = subscriptionInteger(inner?.TotalCount ?? raw.TotalCount);
+      if (
+        currentTotal === null ||
+        (total !== null && total !== currentTotal) ||
+        list.length > PAGE_SIZE
+      )
+        throw protocolError('Legacy seat pagination is invalid.');
+      total = currentTotal;
+      if (
+        [raw, ...(inner ? [inner] : [])].some(
+          (meta) =>
+            ['CurrentPage', 'PageNo'].some(
+              (key) => meta[key] !== undefined && meta[key] !== pageNo,
+            ) ||
+            (meta.PageSize !== undefined && meta.PageSize !== PAGE_SIZE),
+        )
+      )
+        throw protocolError('Legacy seat page identity is invalid.');
+      for (const value of list) {
+        const entry = subscriptionObject(value);
+        const code = nonempty(entry?.InstanceCode);
+        if (
+          !entry ||
+          !code ||
+          seen.has(code) ||
+          (entry.ProductCode !== undefined &&
+            entry.ProductCode !== site.features.tokenPlanCommodityCodes.teams)
+        )
+          throw protocolError('Legacy seat identity is invalid.');
+        seen.add(code);
+        fetched += 1;
+        const seat = targets.get(code);
+        if (!seat) continue;
+        seat.legacy = entry;
+        for (const key of [
+          'SpecType',
+          'Status',
+          'Config',
+          'PayMode',
+          'ProductType',
+          'Assignable',
+        ]) {
           if (
-            !raw ||
-            (raw.Success !== undefined && raw.Success !== true) ||
-            (raw.Code !== undefined && !['Success', 'SUCCESS', '200'].includes(String(raw.Code)))
+            seat.source[key] !== undefined &&
+            entry[key] !== undefined &&
+            seat.source[key] !== entry[key]
           ) {
-            diagnose('Unavailable');
-            break;
+            addDiagnostic(diagnostics, API, 'LegacySeatConflict');
           }
-          const inner = subscriptionObject(raw.Data);
-          const list = Array.isArray(raw.Data) ? raw.Data : inner?.SubscriptionList;
-          if (!Array.isArray(list)) {
-            diagnose('InvalidResponse');
-            break;
-          }
-          const metadata = inner ? [raw, inner] : [raw];
-          const totals = metadata
-            .filter((m) => m.TotalCount !== undefined)
-            .map((m) => subscriptionInteger(m.TotalCount));
-          const pageTotal = totals[0] ?? null;
-          const invalidTotal = totals.some((n) => n === null || n !== pageTotal);
-          const changedTotal = pageNo > 1 && pageTotal !== totalCount;
-          const invalidPage = metadata.some(
-            (m) =>
-              ['CurrentPage', 'PageNo'].some((key) => m[key] !== undefined && m[key] !== pageNo) ||
-              (m.PageSize !== undefined && m.PageSize !== PAGE_SIZE),
-          );
-          const invalidSize = list.length > PAGE_SIZE;
-          if (pageNo === 1) totalCount = pageTotal;
-          if (invalidTotal || changedTotal) {
-            totalCount = null;
-            diagnose('InconsistentTotal');
-          }
-          if (invalidPage || invalidSize) diagnose('InvalidPagination');
-          if (pageTotal === null) diagnose('MissingTotal');
-
-          const before = items.length;
-          for (const value of list) {
-            const entry = subscriptionObject(value);
-            const code = nonempty(entry?.InstanceCode);
-            const id = nonempty(entry?.InstanceId);
-            if (
-              !entry ||
-              (!code && !id) ||
-              (entry.ProductCode !== undefined &&
-                entry.ProductCode !== site.features.tokenPlanCommodityCodes.teams)
-            ) {
-              diagnose('InvalidSeat');
-              continue;
-            }
-            const keys = [...(code ? [`code:${code}`] : []), ...(id ? [`id:${id}`] : [])];
-            if (keys.some((key) => identities.has(key))) {
-              diagnose('DuplicateSeat');
-              continue;
-            }
-            keys.forEach((key) => identities.add(key));
-            const item = parseSeat(entry, code ?? id!, fieldDiagnostics);
-            items.push(item);
-          }
-
-          if (invalidTotal || changedTotal || invalidPage || invalidSize) break;
-          if (totalCount !== null && items.length >= totalCount) {
-            covered = items.length === totalCount;
-            if (!covered) {
-              totalCount = null;
-              diagnose('InconsistentTotal');
-            }
-            break;
-          }
-          if (items.length === before || (totalCount === null && list.length < PAGE_SIZE)) {
-            diagnose('IncompletePagination');
-            break;
-          }
-          if (pageNo === MAX_PAGES) diagnose('PageLimit');
         }
-      })(),
-      signal,
-    );
+        const newMember = nonempty(seat.source.AccountId);
+        const oldMember = nonempty(entry.MemberId);
+        if (newMember && oldMember && newMember !== oldMember)
+          addDiagnostic(diagnostics, API, 'LegacySeatConflict');
+        if (
+          (seat.detail.assignment === 'unassigned' && oldMember) ||
+          (seat.detail.assignment === 'assigned' && entry.MemberId === '')
+        )
+          addDiagnostic(diagnostics, API, 'LegacySeatConflict');
+        const oldCredits = parseSeat(entry).detail;
+        if (
+          (oldCredits.totalValue !== null &&
+            seat.detail.totalValue !== null &&
+            oldCredits.totalValue !== seat.detail.totalValue) ||
+          (oldCredits.surplusValue !== null &&
+            seat.detail.surplusValue !== null &&
+            oldCredits.surplusValue !== seat.detail.surplusValue)
+        )
+          addDiagnostic(diagnostics, API, 'LegacySeatConflict');
+        targets.delete(code);
+      }
+      if (!targets.size) return;
+      if (fetched === total) break;
+      if (fetched > total || list.length < PAGE_SIZE)
+        throw protocolError('Legacy seat collection is incomplete.');
+    }
+    addDiagnostic(diagnostics, API, 'MissingLegacySeat');
   } catch (error) {
+    ctx.throwIfStopped();
     diagnostics.push(safeSubscriptionDiagnostic(API, error));
-  } finally {
-    budget.controller.abort();
-    budget.dispose();
   }
-  const current = items.filter((item) => !HISTORICAL_STATUSES.has(item.status ?? ''));
-  const collectionCompleteness =
-    covered && diagnostics.length === 0 ? 'complete' : items.length ? 'partial' : 'unknown';
+}
+
+function parseConfig(
+  raw: unknown,
+  diagnostics: SubscriptionDiagnostic[],
+  instanceCode: string,
+): TokenPlanSeatConfig | null {
+  if (raw == null || (typeof raw === 'string' && !raw.trim())) return null;
+  try {
+    if (typeof raw !== 'string') throw new Error('Invalid config type');
+    let parsed: unknown = JSON.parse(raw);
+    if (typeof parsed === 'string') parsed = JSON.parse(parsed);
+    const obj = subscriptionObject(parsed);
+    if (!obj) throw new Error('Invalid config');
+    return {
+      planType: typeof obj.plan_type === 'string' ? obj.plan_type : null,
+      creditValue:
+        typeof obj.credit_value === 'number' && Number.isFinite(obj.credit_value)
+          ? obj.credit_value
+          : null,
+      seatNum: subscriptionInteger(obj.seat_num),
+      quotaCycle: typeof obj.quota_cycle === 'string' ? obj.quota_cycle : null,
+    };
+  } catch {
+    addDiagnostic(diagnostics, API, 'ConfigParseFailed', instanceCode);
+    return null;
+  }
+}
+
+const STATUS_GROUP: Record<string, string> = {
+  CREATING: 'active',
+  NORMAL: 'active',
+  LIMIT: 'active',
+  RELEASE: 'expired',
+  STOP: 'expired',
+  REFUNDED: 'refunded',
+};
+
+const organizationQueries = new WeakMap<BillingQueryContext, Promise<Set<string>>>();
+
+/** Context association must not normalize an invalid calendar day into another window. */
+function contextTimestamp(value: unknown): string | null {
+  if (typeof value === 'number') return subscriptionTimestamp(value);
+  if (typeof value !== 'string') return null;
+  const match =
+    /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/.exec(value);
+  if (!match || Number(match[2]) > 23 || Number(match[3]) > 59 || Number(match[4]) > 59)
+    return null;
+  const day = new Date(`${match[1]}T00:00:00.000Z`);
+  if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== match[1]) return null;
+  return subscriptionTimestamp(value);
+}
+
+async function seatOrganization(
+  api: ApiClient,
+  ctx: BillingQueryContext,
+  seats: CanonicalSeat[],
+): Promise<string> {
+  let query = organizationQueries.get(ctx);
+  if (!query) {
+    query = ctx
+      .runOptional((signal) =>
+        api.callFlatApi<unknown>({
+          product: 'ModelStudio',
+          action: 'UacGetAccountDetail',
+          signal,
+          params: {},
+        }),
+      )
+      .then((value) => {
+        const raw = subscriptionObject(value);
+        const memberships = subscriptionObject(raw?.Data)?.OrgMemberships;
+        if (raw?.Success !== true || !Array.isArray(memberships))
+          throw protocolError('Organization membership is unavailable.');
+        ctx.consumeRecords(memberships.length, { optional: true });
+        return new Set(
+          memberships
+            .map((item) => nonempty(subscriptionObject(item)?.OrgId))
+            .filter((id): id is string => id !== null),
+        );
+      });
+    organizationQueries.set(ctx, query);
+  }
+  const orgIds = await query;
+  const rowOrgs = new Set(
+    seats.map((seat) => nonempty(seat.source.OrgId)).filter((id): id is string => id !== null),
+  );
+  const orgId =
+    orgIds.size === 1
+      ? [...orgIds][0]
+      : rowOrgs.size === 1 && orgIds.has([...rowOrgs][0])
+        ? [...rowOrgs][0]
+        : null;
+  if (!orgId || (rowOrgs.size > 0 && (rowOrgs.size !== 1 || !rowOrgs.has(orgId))))
+    throw protocolError('A unique seat organization could not be verified.');
+  return orgId;
+}
+
+/** A matching organization, type and exact lifecycle window can confirm current context. */
+async function enrichSubscriptionContext(
+  api: ApiClient,
+  ctx: BillingQueryContext,
+  seats: CanonicalSeat[],
+  items: TokenPlanSeatItem[],
+  diagnostics: SubscriptionDiagnostic[],
+): Promise<void> {
+  const candidates = seats.filter(
+    (seat) =>
+      nonempty(seat.source.OrgId) &&
+      STATUS_GROUP[String(seat.source.Status).toUpperCase()] === 'active',
+  );
+  if (!candidates.length) return;
+  try {
+    const orgId = await seatOrganization(api, ctx, candidates);
+    const raw = subscriptionObject(
+      await ctx.runOptional((signal) =>
+        api.callFlatApi<unknown>({
+          product: 'ModelStudio',
+          action: 'QuerySubscription',
+          params: { OrgId: orgId, Locale: 'en-US' },
+          signal,
+        }),
+      ),
+    );
+    const data = subscriptionObject(raw?.Data);
+    if (raw?.Success !== true || !data || !Array.isArray(data.Items))
+      throw protocolError('Organization subscription could not be verified.');
+    const start = contextTimestamp(data.SubscriptionStartTime);
+    const end = contextTimestamp(data.SubscriptionEndTime);
+    if (!start || !end || Date.parse(start) > Date.parse(end))
+      throw protocolError('Organization subscription window is unavailable.');
+    for (let index = 0; index < seats.length; index++) {
+      const seat = seats[index];
+      if (
+        seat.source.OrgId !== orgId ||
+        STATUS_GROUP[String(seat.source.Status).toUpperCase()] !== 'active' ||
+        contextTimestamp(seat.source.StartTime) !== start ||
+        contextTimestamp(seat.source.EndTime) !== end
+      )
+        continue;
+      const matched = data.Items.map(subscriptionObject).filter(
+        (row) => nonempty(row?.SeatType)?.toLowerCase() === seat.detail.specType,
+      );
+      if (matched.length !== 1) continue;
+      items[index].subscriptionStartAt = start;
+      items[index].subscriptionEndAt = end;
+      items[index].remainingDays = Math.max(
+        0,
+        Math.ceil((Date.parse(end) - Date.now()) / 86_400_000),
+      );
+    }
+  } catch (error) {
+    ctx.throwIfStopped();
+    diagnostics.push(safeSubscriptionDiagnostic('QuerySubscription', error));
+  }
+}
+
+/** Legacy fields keep their existing labels; new machine fields are independent. */
+function projectSeat(
+  seat: CanonicalSeat,
+  diagnostics: SubscriptionDiagnostic[],
+): TokenPlanSeatItem {
+  const { source, legacy, detail, equity } = seat;
+  const compatible = { ...legacy, ...source };
+  let seatStartAt = contextTimestamp(source.StartTime);
+  let seatEndAt = contextTimestamp(source.EndTime);
+  const reversedWindow =
+    seatStartAt !== null && seatEndAt !== null && Date.parse(seatStartAt) > Date.parse(seatEndAt);
+  if (
+    (source.StartTime != null && seatStartAt === null) ||
+    (source.EndTime != null && seatEndAt === null) ||
+    reversedWindow
+  )
+    addDiagnostic(diagnostics, SEAT_API, 'SeatTimeUnavailable');
+  if (reversedWindow) {
+    seatStartAt = null;
+    seatEndAt = null;
+  }
+  const memberId = nonempty(source.AccountId) ?? nonempty(legacy?.MemberId) ?? '';
+  const cycleTime = (value: unknown): string | null =>
+    typeof value === 'string' ? value || null : subscriptionTimestamp(value);
+  const cycle: TokenPlanSeatCycle | null = equity
+    ? {
+        startTime: cycleTime(equity.CycleStartTime),
+        endTime: cycleTime(equity.CycleEndTime),
+        totalValue: detail.totalValue,
+        surplusValue: detail.surplusValue,
+        unit: 'Credits',
+      }
+    : null;
+  const historical = HISTORICAL_STATUSES.has(nonempty(source.Status)?.toUpperCase() ?? '');
+  const equitiesAbsent =
+    source.EquityList == null ||
+    (Array.isArray(source.EquityList) && source.EquityList.length === 0);
+  const assignmentAbsent =
+    source.AssignedStatus == null ||
+    (typeof source.AssignedStatus === 'string' && !source.AssignedStatus.trim());
+  const historicalCreditsAbsent =
+    (historical && equitiesAbsent) ||
+    (['REFUNDED', 'RELEASE'].includes(nonempty(source.Status)?.toUpperCase() ?? '') &&
+      equity !== null &&
+      !Object.hasOwn(equity, 'CycleTotalValue') &&
+      !Object.hasOwn(equity, 'CycleSurplusValue'));
+  if (!equity && !(historical && equitiesAbsent))
+    addDiagnostic(diagnostics, SEAT_API, 'EquityListEmpty', detail.instanceCode);
+  if (
+    detail.specType === null ||
+    detail.status === null ||
+    (detail.assignment === 'unknown' && !(historical && assignmentAbsent))
+  )
+    addDiagnostic(diagnostics, SEAT_API, 'IncompleteFields');
+  if (!historicalCreditsAbsent && (detail.totalValue === null || detail.surplusValue === null))
+    addDiagnostic(diagnostics, SEAT_API, 'IncompleteCredits');
+  return {
+    instanceCode: detail.instanceCode,
+    specType: nonempty(source.SpecType) ?? '',
+    status: nonempty(source.Status) ?? '',
+    memberId,
+    assignable:
+      typeof compatible.Assignable === 'boolean'
+        ? compatible.Assignable
+        : legacy
+          ? legacy.Assignable === true
+          : null,
+    assignment:
+      detail.assignment === 'assigned'
+        ? 'Assigned'
+        : detail.assignment === 'unassigned'
+          ? 'Unassigned'
+          : 'Unknown',
+    payMode: nonempty(compatible.PayMode) ?? '',
+    productType: nonempty(compatible.ProductType) ?? '',
+    cycle,
+    config: parseConfig(compatible.Config, diagnostics, detail.instanceCode),
+    subscriptionId: null,
+    commodityCode: nonempty(source.ProductCode) ?? nonempty(legacy?.ProductCode),
+    edition: 'team',
+    subscriptionTier: null,
+    subscriptionStatus: null,
+    subscriptionStartAt: null,
+    subscriptionEndAt: null,
+    remainingDays: null,
+    seatId: nonempty(source.SeatId),
+    seatStartAt,
+    seatEndAt,
+    seatType: detail.specType,
+    seatStatus: STATUS_GROUP[nonempty(source.Status)?.toUpperCase() ?? ''] ?? null,
+    assignmentStatus: detail.assignment,
+    memberDisplayName: nonempty(source.AccountName),
+    totalCredits: detail.totalValue,
+    remainingCredits: detail.surplusValue,
+  };
+}
+
+async function enrichMemberNames(
+  api: ApiClient,
+  ctx: BillingQueryContext,
+  seats: CanonicalSeat[],
+  items: TokenPlanSeatItem[],
+  diagnostics: SubscriptionDiagnostic[],
+): Promise<void> {
+  const pending = new Set(
+    items.filter((item) => item.memberId && !item.memberDisplayName).map((item) => item.memberId),
+  );
+  if (!pending.size) return;
+  try {
+    if (!ctx.reserveNameRequest()) throw protocolError('Member name query budget exceeded.');
+    const orgId = await seatOrganization(api, ctx, seats);
+    let total: number | null = null;
+    const seen = new Set<string>();
+    for (let pageNum = 1; pageNum <= 100 && pending.size; pageNum++) {
+      if (!ctx.reserveNameRequest()) throw protocolError('Member name query budget exceeded.');
+      const members = subscriptionObject(
+        await ctx.runOptional((signal) =>
+          api.callFlatApi<unknown>({
+            product: 'ModelStudio',
+            action: 'UacListOrgMembersWithSeat',
+            signal,
+            params: { OrgId: orgId, PageNum: pageNum, PageSize: 100, Locale: 'en-US' },
+          }),
+        ),
+      );
+      if (
+        !members ||
+        members.Success !== true ||
+        !Array.isArray(members.Data) ||
+        members.PageNo !== pageNum
+      )
+        throw protocolError('Member response could not be verified.');
+      const currentTotal = subscriptionInteger(members.Total);
+      if (
+        currentTotal === null ||
+        (total !== null && total !== currentTotal) ||
+        members.Data.length > 100
+      )
+        throw protocolError('Member pagination could not be verified.');
+      total = currentTotal;
+      ctx.consumeRecords(members.Data.length, { optional: true });
+      for (const value of members.Data) {
+        const member = subscriptionObject(value);
+        const id = nonempty(member?.AccountId);
+        if (
+          !member ||
+          !id ||
+          seen.has(id) ||
+          (member.OrgId !== undefined && member.OrgId !== orgId)
+        )
+          throw protocolError('Member identity could not be verified.');
+        seen.add(id);
+        const name = nonempty(member.AccountName);
+        if (pending.has(id) && name) {
+          for (const item of items)
+            if (item.memberId === id && !item.memberDisplayName) item.memberDisplayName = name;
+          pending.delete(id);
+        }
+      }
+      if (seen.size >= total || members.Data.length < 100) break;
+    }
+    if (pending.size)
+      addDiagnostic(diagnostics, 'UacListOrgMembersWithSeat', 'MemberNameUnavailable');
+  } catch (error) {
+    ctx.throwIfStopped();
+    diagnostics.push(safeSubscriptionDiagnostic('UacListOrgMembersWithSeat', error));
+  }
+}
+
+/** Complete candidate scans are required only for assignment/member filtering. */
+export async function loadTokenPlanSeats(
+  api: ApiClient,
+  params: ListTokenPlanSeatsParams = {},
+): Promise<TokenPlanSeatsResult> {
+  const invalid = (message: string): never => {
+    throw new CliError({ code: 'INVALID_ARGUMENT', message, exitCode: 4 });
+  };
+  if (params.seatType !== undefined && !SPEC_TYPES.has(params.seatType))
+    invalid('Invalid seat type. Use standard, pro, or max.');
+  if (params.seatType && params.specType && params.seatType !== params.specType)
+    invalid('--seat-type and --spec-type must have the same value.');
+  if (params.assignment !== undefined && !['assigned', 'unassigned'].includes(params.assignment))
+    invalid('Invalid assignment. Use assigned or unassigned.');
+  if (
+    params.memberId !== undefined &&
+    (typeof params.memberId !== 'string' || !params.memberId.trim())
+  )
+    invalid('Member ID must be non-empty.');
+  const status = params.status ?? 'all';
+  if (status !== 'all' && !Object.hasOwn(SEAT_STATUS_FILTERS, status))
+    invalid('--status must be one of: active, expired, refunded, all');
+  const statusList = status === 'all' ? undefined : SEAT_STATUS_FILTERS[status];
+  const ctx = new BillingQueryContext(params.signal);
+  const diagnostics: SubscriptionDiagnostic[] = [];
+  const seats: CanonicalSeat[] = [];
+  const page = Math.max(1, Math.trunc(Number.isFinite(params.page) ? params.page! : 1));
+  const size = Math.max(
+    1,
+    Math.min(100, Math.trunc(Number.isFinite(params.pageSize) ? params.pageSize! : 20)),
+  );
+  const seatType = params.seatType ?? params.specType;
+  try {
+    let total: number;
+    let current = page;
+    let visible: CanonicalSeat[];
+    if (params.assignment || params.memberId) {
+      await scanSeats(api, ctx, seats, seatType, undefined, false, MAX_PAGES, statusList);
+      const matching = seats.filter((seat) => {
+        const assignment = seat.detail.assignment;
+        if (params.assignment && assignment === 'unknown')
+          throw protocolError('Seat assignment filter could not be verified.');
+        const member = nonempty(seat.source.AccountId);
+        if (params.memberId && !member && assignment !== 'unassigned')
+          throw protocolError('Seat member filter could not be verified.');
+        return (
+          (!params.assignment || assignment === params.assignment) &&
+          (!params.memberId || member === params.memberId)
+        );
+      });
+      total = matching.length;
+      if (params.clampToLastPage && total > 0) current = Math.min(page, Math.ceil(total / size));
+      visible = matching.slice((current - 1) * size, current * size);
+    } else {
+      const inner = await requestSeatsPage(api, ctx, page, size, seatType, false, statusList);
+      addSeats(seats, inner.Items as unknown[], ctx, seatType, statusList);
+      total = pageTotal(inner, page, size);
+      let firstPageSeats: CanonicalSeat[] | undefined;
+      if (page > 1 && total === 0 && seats.length === 0) {
+        const first = await requestSeatsPage(api, ctx, 1, size, seatType, false, statusList);
+        total = pageTotal(first, 1, size);
+        firstPageSeats = [];
+        addSeats(firstPageSeats, first.Items as unknown[], ctx, seatType, statusList);
+        if (firstPageSeats.length !== Math.min(size, total))
+          throw protocolError('Seat first page does not match the declared total.');
+      }
+      const expected = Math.max(0, Math.min(size, total - (page - 1) * size));
+      if (seats.length !== expected)
+        throw protocolError('Seat display page does not match the declared total.');
+      if (params.clampToLastPage && total > 0 && page > Math.ceil(total / size)) {
+        current = Math.ceil(total / size);
+        seats.length = 0;
+        if (current === 1 && firstPageSeats) seats.push(...firstPageSeats);
+        else {
+          const last = await requestSeatsPage(api, ctx, current, size, seatType, false, statusList);
+          if (pageTotal(last, current, size) !== total)
+            throw protocolError('Seat total changed during pagination.');
+          addSeats(seats, last.Items as unknown[], ctx, seatType, statusList);
+        }
+        if (seats.length !== total - (current - 1) * size)
+          throw protocolError('Seat last page could not be verified.');
+      }
+      visible = seats;
+    }
+    await enrichLegacy(api, ctx, visible, diagnostics);
+    const items = visible.map((seat) => projectSeat(seat, diagnostics));
+    await enrichSubscriptionContext(api, ctx, visible, items, diagnostics);
+    await enrichMemberNames(api, ctx, visible, items, diagnostics);
+    ctx.throwIfStopped();
+    return {
+      page: { current, size, total },
+      filter: {
+        specType: seatType ?? null,
+        status,
+        ...(params.seatType ? { seatType: params.seatType } : {}),
+        ...(params.assignment ? { assignment: params.assignment } : {}),
+        ...(params.memberId ? { memberId: params.memberId } : {}),
+      },
+      items,
+      diagnostics,
+      pagination: {
+        page: current,
+        pageSize: size,
+        totalCount: total,
+        hasMore: current * size < total,
+      },
+    };
+  } catch (error) {
+    ctx.throwIfStopped();
+    if (
+      error instanceof CliError &&
+      (error.code === 'PROTOCOL_ERROR' || error.code === 'TOKENPLAN_SEATS_UNAVAILABLE')
+    )
+      throw error;
+    if (error instanceof Error && /network|fetch failed|ECONN|ENOTFOUND/i.test(error.message))
+      throw new CliError({
+        code: 'NETWORK_ERROR',
+        message: 'The service could not be reached. Check your network connection.',
+        exitCode: 3,
+      });
+    throw safeSubscriptionError(error, 'Token Plan seats could not be loaded. Try again later.');
+  } finally {
+    ctx.close();
+  }
+}
+
+/** Status keeps a partial snapshot on failure and hides only confirmed historical seats. */
+export async function fetchTokenPlanSeatDetails(
+  api: ApiClient,
+  parent?: AbortSignal,
+): Promise<TokenPlanSeatDetails> {
+  const ctx = new BillingQueryContext(parent);
+  const seats: CanonicalSeat[] = [];
+  const diagnostics: SubscriptionDiagnostic[] = [];
+  const state: { total: number | null } = { total: null };
+  let covered = false;
+  try {
+    await scanSeats(api, ctx, seats, undefined, state, true, 10);
+    covered = true;
+  } catch (error) {
+    const collectionCode = (error as { seatDiagnosticCode?: string } | null)?.seatDiagnosticCode;
+    diagnostics.push(
+      collectionCode
+        ? subscriptionProtocolDiagnostic(SEAT_API, collectionCode)
+        : error instanceof CliError && error.code === 'TOKENPLAN_SEATS_UNAVAILABLE'
+          ? subscriptionProtocolDiagnostic(SEAT_API, 'Unavailable')
+          : safeSubscriptionDiagnostic(SEAT_API, error),
+    );
+  } finally {
+    ctx.close();
+  }
+  const current = seats.filter(
+    (seat) => !HISTORICAL_STATUSES.has(nonempty(seat.source.Status)?.toUpperCase() ?? ''),
+  );
+  const items = current.map((seat) => seat.detail);
+  const collectionCompleteness = covered ? 'complete' : seats.length ? 'partial' : 'unknown';
+  if (items.some((item) => item.totalValue === null || item.surplusValue === null)) {
+    addDiagnostic(diagnostics, SEAT_API, 'IncompleteCredits');
+  }
   return withFieldCompleteness({
-    items: current,
-    fetchedCount: items.length,
-    totalCount,
-    historicalCount: items.length - current.length,
+    items,
+    fetchedCount: seats.length,
+    totalCount: state.total,
+    historicalCount: seats.length - current.length,
     collectionCompleteness,
     completeness: collectionCompleteness,
-    diagnostics: [...diagnostics, ...fieldDiagnostics],
+    diagnostics,
   });
 }

@@ -17,8 +17,15 @@
  *      leaks into JSON-bound fields (those receive the original raw values).
  */
 import { describe, it, expect } from 'vitest';
-import { buildDocsSearchViewModel, buildDocContentViewModel } from '../../../src/view-models/docs/index.js';
-import type { DocsSearchResponse, DocsSearchItem, DocContentResult } from '../../../src/types/docs.js';
+import {
+  buildDocsSearchViewModel,
+  buildDocContentViewModel,
+} from '../../../src/view-models/docs/index.js';
+import type {
+  DocsSearchResponse,
+  DocsSearchItem,
+  DocContentResult,
+} from '../../../src/types/docs.js';
 
 function makeItem(overrides: Partial<DocsSearchItem> = {}): DocsSearchItem {
   return {
@@ -90,10 +97,11 @@ describe('buildDocsSearchViewModel — degradation matrix', () => {
   });
 
   it('flags isDegraded when url is missing', () => {
-    const vm = buildDocsSearchViewModel(
-      makeResponse([makeItem({ url: '' })]),
-      { query: 'qwen3', page: 1, pageSize: 20 },
-    );
+    const vm = buildDocsSearchViewModel(makeResponse([makeItem({ url: '' })]), {
+      query: 'qwen3',
+      page: 1,
+      pageSize: 20,
+    });
     expect(vm.items[0].isDegraded).toBe(true);
   });
 
@@ -132,10 +140,7 @@ describe('buildDocsSearchViewModel — degradation matrix', () => {
 
   it('emits diagnostics tag for an entirely degraded page', () => {
     const vm = buildDocsSearchViewModel(
-      makeResponse([
-        makeItem({ url: '' }),
-        makeItem({ title: '', highlightedTitle: '' }),
-      ]),
+      makeResponse([makeItem({ url: '' }), makeItem({ title: '', highlightedTitle: '' })]),
       { query: 'qwen3', page: 1, pageSize: 20 },
     );
     expect(vm.diagnostics).toContain('search.fields_incomplete');
@@ -293,10 +298,11 @@ describe('buildDocContentViewModel', () => {
 
 describe('DocsSearchItemViewModel index', () => {
   it('should assign 1-based index to items on page 1', () => {
-    const vm = buildDocsSearchViewModel(
-      makeResponse([makeItem(), makeItem(), makeItem()]),
-      { query: 'test', page: 1, pageSize: 20 },
-    );
+    const vm = buildDocsSearchViewModel(makeResponse([makeItem(), makeItem(), makeItem()]), {
+      query: 'test',
+      page: 1,
+      pageSize: 20,
+    });
     expect(vm.items[0].index).toBe(1);
     expect(vm.items[1].index).toBe(2);
     expect(vm.items[2].index).toBe(3);

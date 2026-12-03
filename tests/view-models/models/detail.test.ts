@@ -12,14 +12,27 @@ describe('buildModelDetailViewModel', () => {
     can_try: true,
     free_tier: {
       mode: 'standard',
-      quota: { remaining: 850000, total: 1000000, unit: 'tokens', used_pct: 15, resetDate: '2026-05-01' },
+      quota: {
+        remaining: 850000,
+        total: 1000000,
+        unit: 'tokens',
+        used_pct: 15,
+        resetDate: '2026-05-01',
+      },
     },
     pricing: {
       tiers: [
-        { label: '≤ 256K tokens', input: 0.50, output: 3.00, cache_creation: 0.625, cache_read: 0.05, unit: 'USD/1M tokens' },
+        {
+          label: '≤ 256K tokens',
+          input: 0.5,
+          output: 3.0,
+          cache_creation: 0.625,
+          cache_read: 0.05,
+          unit: 'USD/1M tokens',
+        },
       ],
       built_in_tools: [
-        { name: 'web_search', price: 10.00, unit: 'USD/1K calls', api: 'Responses API' },
+        { name: 'web_search', price: 10.0, unit: 'USD/1K calls', api: 'Responses API' },
         { name: 'code_interpreter', price: 0, unit: 'free', api: 'Responses API' },
       ],
     },
@@ -119,9 +132,7 @@ describe('buildModelDetailViewModel', () => {
       ...mockDetail,
       pricing: {
         tiers: [],
-        built_in_tools: [
-          { name: 'search', price: 5.00, unit: 'USD/per request', api: 'Chat API' },
-        ],
+        built_in_tools: [{ name: 'search', price: 5.0, unit: 'USD/per request', api: 'Chat API' }],
       },
     };
     const vm = buildModelDetailViewModel(detail);

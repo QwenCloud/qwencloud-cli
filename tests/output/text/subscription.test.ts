@@ -202,6 +202,7 @@ describe('renderTextSubscriptionStatus', () => {
       '',
       '  === Coding Plan ===',
       '  Status: Active    Credits: 800 / 1,000',
+      '\nNote: Times: UTC (UTC+0).',
     ]);
   });
 
@@ -266,6 +267,7 @@ describe('renderTextSubscriptionOrders', () => {
       pagination: { page: 1, pageSize: 10, total: 0 },
       diagnostics: [],
       isEmpty: true,
+      diagnosticNote: null,
       emptyPlaceholder: 'No orders',
       pagingNote: 'No orders',
       summaryLine: 'No orders',
@@ -286,6 +288,11 @@ describe('renderTextSubscriptionOrders', () => {
   it('renders a table with order rows', () => {
     const row: SubscriptionOrderRowViewModel = {
       orderId: 'ORD-100',
+      productDisplay: '—',
+      transactionTypeDisplay: 'Purchase',
+      paymentStatusDisplay: 'Paid',
+      pretaxPayableAmountDisplay: '—',
+      taxAmountDisplay: '—',
       orderType: 'purchase',
       orderTypeLabel: 'Purchase',
       orderTime: '2025-03-15',
@@ -312,6 +319,11 @@ describe('renderTextSubscriptionOrders', () => {
   it('shows detail error suffix when detailError is set', () => {
     const row: SubscriptionOrderRowViewModel = {
       orderId: 'ORD-200',
+      productDisplay: '—',
+      transactionTypeDisplay: 'Renew',
+      paymentStatusDisplay: 'Completed',
+      pretaxPayableAmountDisplay: '—',
+      taxAmountDisplay: '—',
       orderType: 'renew',
       orderTypeLabel: 'Renew',
       orderTime: '2025-04-10',
@@ -331,12 +343,17 @@ describe('renderTextSubscriptionOrders', () => {
     });
     renderTextSubscriptionOrders(vm);
     const calls = (console.log as ReturnType<typeof vi.fn>).mock.calls.flat();
-    expect(calls.some((c: string) => c.includes('detail err'))).toBe(true);
+    expect(calls.some((c: string) => c.includes('(!)'))).toBe(true);
   });
 
   it('shows diagnostics count when diagnostics are present', () => {
     const row: SubscriptionOrderRowViewModel = {
       orderId: 'ORD-300',
+      productDisplay: '—',
+      transactionTypeDisplay: 'Purchase',
+      paymentStatusDisplay: 'Paid',
+      pretaxPayableAmountDisplay: '—',
+      taxAmountDisplay: '—',
       orderType: 'purchase',
       orderTypeLabel: 'Purchase',
       orderTime: '2025-05-01',
@@ -360,6 +377,6 @@ describe('renderTextSubscriptionOrders', () => {
     });
     renderTextSubscriptionOrders(vm);
     const calls = (console.log as ReturnType<typeof vi.fn>).mock.calls.flat();
-    expect(calls.some((c: string) => c.includes('1 detail call(s) failed'))).toBe(true);
+    expect(calls.some((c: string) => c.includes('1 diagnostic(s) — see --format json'))).toBe(true);
   });
 });

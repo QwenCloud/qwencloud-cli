@@ -3,8 +3,8 @@ import type { EventEmitter } from 'events';
 
 // The vi.mock factory is hoisted above the imports, so the spies it references
 // must be created inside vi.hoisted to exist by the time the factory runs.
-const { mockQuestion, mockClose, mockCreateInterface, rlHolder } = vi.hoisted(() => {
-  const { EventEmitter: EE } = require('node:events') as typeof import('events');
+const { mockQuestion, mockClose, mockCreateInterface, rlHolder } = await vi.hoisted(async () => {
+  const { EventEmitter: EE } = await import('node:events');
   const rlHolder: { instance: EventEmitter } = { instance: new EE() };
   const mockQuestion = vi.fn();
   const mockClose = vi.fn();

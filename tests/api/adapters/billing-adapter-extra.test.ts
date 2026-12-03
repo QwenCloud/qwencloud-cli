@@ -118,7 +118,9 @@ describe('transformConsumeBreakdown', () => {
   });
 
   it('returns an empty rows array when GroupByTotal is missing', () => {
-    const dto = transformConsumeBreakdown(makeConsumeBreakdownResponse({ GroupByTotal: undefined }));
+    const dto = transformConsumeBreakdown(
+      makeConsumeBreakdownResponse({ GroupByTotal: undefined }),
+    );
     expect(dto.rows).toEqual([]);
   });
 

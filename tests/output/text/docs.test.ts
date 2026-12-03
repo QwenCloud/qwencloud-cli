@@ -56,18 +56,21 @@ function makeResponse(items: DocsSearchItem[], totalCount = items.length): DocsS
 describe('renderTextDocsSearch — happy path', () => {
   it('renders header, query echo, and one row per item with the documented labels', () => {
     const vm = buildDocsSearchViewModel(
-      makeResponse([
-        makeItem(),
-        makeItem({
-          title: 'Quick Start',
-          highlightedTitle: 'Quick Start',
-          subBizType: 'Developer Guide',
-          url: 'https://docs.test.qwencloud.com/developer-guides/getting-started',
-          summary: 'Get started in minutes',
-          highlightedSummary: 'Get started in minutes',
-          breadcrumb: ['Developer Guide', 'Quick Start'],
-        }),
-      ], 2),
+      makeResponse(
+        [
+          makeItem(),
+          makeItem({
+            title: 'Quick Start',
+            highlightedTitle: 'Quick Start',
+            subBizType: 'Developer Guide',
+            url: 'https://docs.test.qwencloud.com/developer-guides/getting-started',
+            summary: 'Get started in minutes',
+            highlightedSummary: 'Get started in minutes',
+            breadcrumb: ['Developer Guide', 'Quick Start'],
+          }),
+        ],
+        2,
+      ),
       { query: 'qwen3', page: 1, pageSize: 20 },
     );
 
@@ -104,9 +107,7 @@ describe('renderTextDocsSearch — happy path', () => {
 
   it('renders breadcrumb path joined by a separator', () => {
     const vm = buildDocsSearchViewModel(
-      makeResponse([
-        makeItem({ breadcrumb: ['Developer Guide', 'Models', 'Quick Start'] }),
-      ]),
+      makeResponse([makeItem({ breadcrumb: ['Developer Guide', 'Models', 'Quick Start'] })]),
       { query: 'qwen3', page: 1, pageSize: 20 },
     );
     const out = captureStdout(() => renderTextDocsSearch(vm));
@@ -154,10 +155,7 @@ describe('renderTextDocsSearch — degradation', () => {
 
   it('renders all-degraded page without throwing and shows the global hint', () => {
     const vm = buildDocsSearchViewModel(
-      makeResponse([
-        makeItem({ url: '' }),
-        makeItem({ title: '', highlightedTitle: '' }),
-      ]),
+      makeResponse([makeItem({ url: '' }), makeItem({ title: '', highlightedTitle: '' })]),
       { query: 'qwen3', page: 1, pageSize: 20 },
     );
 

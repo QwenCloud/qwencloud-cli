@@ -27,10 +27,20 @@ const { renderInteractiveSpy } = vi.hoisted(() => ({
 vi.mock('../../../src/services/index.js', () => ({
   createServices: () => ({
     subscriptionService: holder.subscriptionService,
-    billingService: { getUsageLimit: vi.fn(), getConsumeBreakdown: vi.fn(), getSettleBillSummary: vi.fn() },
-    apiClient: {}, authClient: {}, cache: {},
-    freetierService: {}, codingplanService: {}, tokenplanService: {},
-    modelsService: {}, usageService: {}, authService: {},
+    billingService: {
+      getUsageLimit: vi.fn(),
+      getConsumeBreakdown: vi.fn(),
+      getSettleBillSummary: vi.fn(),
+    },
+    apiClient: {},
+    authClient: {},
+    cache: {},
+    freetierService: {},
+    codingplanService: {},
+    tokenplanService: {},
+    modelsService: {},
+    usageService: {},
+    authService: {},
   }),
 }));
 vi.mock('../../../src/auth/credentials.js', () => ({ ensureAuthenticated: () => ({}) }));
@@ -62,7 +72,12 @@ function makeOrder(overrides: Partial<SubscriptionOrder> = {}): SubscriptionOrde
   } as SubscriptionOrder;
 }
 
-function makeResult(rows: SubscriptionOrder[], page = 1, pageSize = 20, total = rows.length): SubscriptionOrdersResult {
+function makeResult(
+  rows: SubscriptionOrder[],
+  page = 1,
+  pageSize = 20,
+  total = rows.length,
+): SubscriptionOrdersResult {
   return {
     orders: rows,
     pagination: { page, pageSize, total },
@@ -79,7 +94,8 @@ beforeEach(() => {
 
 function buildOrders(program: import('commander').Command) {
   const sub = program.command('subscription');
-  const cmd = sub.command('orders')
+  const cmd = sub
+    .command('orders')
     .option('--from <d>')
     .option('--to <d>')
     .option('--type <t>')
@@ -104,7 +120,14 @@ describe('subscription orders command', () => {
   it('--page 2 --page-size 10 → service receives the pagination options', async () => {
     holder.subscriptionService.listOrders.mockResolvedValue(makeResult([], 2, 10, 0));
     await runCommand(buildOrders, [
-      'subscription', 'orders', '--page', '2', '--page-size', '10', '--format', 'json',
+      'subscription',
+      'orders',
+      '--page',
+      '2',
+      '--page-size',
+      '10',
+      '--format',
+      'json',
     ]);
     const opts = holder.subscriptionService.listOrders.mock.calls[0][0];
     expect(opts.page).toBe(2);
@@ -113,26 +136,38 @@ describe('subscription orders command', () => {
 
   it('--type renew → service receives type filter', async () => {
     holder.subscriptionService.listOrders.mockResolvedValue(makeResult([]));
-    await runCommand(buildOrders, ['subscription', 'orders', '--type', 'renew', '--format', 'json']);
+    await runCommand(buildOrders, [
+      'subscription',
+      'orders',
+      '--type',
+      'renew',
+      '--format',
+      'json',
+    ]);
     const opts = holder.subscriptionService.listOrders.mock.calls[0][0];
     expect(opts.type).toBe('renew');
   });
 
-  it('forwards the token-plan commodityCodeList filter to the service', async () => {
+  it('forwards all current and legacy token-plan commodities by default', async () => {
     holder.subscriptionService.listOrders.mockResolvedValue(makeResult([]));
     await runCommand(buildOrders, ['subscription', 'orders', '--format', 'json']);
     const opts = holder.subscriptionService.listOrders.mock.calls[0][0];
     expect(opts.commodityCodeList).toBe(
-      'sfm_tokenplanteams_dp_intl,sfm_tokenplanteamsaddon_dp_intl',
+      'sfm_tokenplansolo_public_intl,sfm_tokenplansoloaddon_public_intl,sfm_tokenplanteams_dp_intl,sfm_tokenplanteamsaddon_dp_intl',
     );
   });
 
   it('--page-size > 100 → exits with validation error', async () => {
     holder.subscriptionService.listOrders.mockResolvedValue(makeResult([]));
     const r = await runCommand(buildOrders, [
-      'subscription', 'orders', '--page-size', '500', '--format', 'json',
+      'subscription',
+      'orders',
+      '--page-size',
+      '500',
+      '--format',
+      'json',
     ]);
-    expect(r.exitCode).toBe(1);
+    expect(r.exitCode).toBe(4);
     expect((r.stderr + r.stdout).toLowerCase()).toMatch(/page.?size|max|100|range|invalid/);
     expect(holder.subscriptionService.listOrders).not.toHaveBeenCalled();
   });

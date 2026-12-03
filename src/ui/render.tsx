@@ -127,6 +127,7 @@ export interface RenderInteractiveOptions {
    * multi-line text editor used by support flows).
    */
   altScreen?: boolean;
+  repaintOnResize?: boolean;
 }
 
 /**
@@ -172,6 +173,35 @@ export async function renderInteractive(
     process.stdout.write(ENTER_ALT_SCREEN);
   }
 
+  let repaintPending = false;
+  const onResize = () => {
+    repaintPending = true;
+  };
+  const repaint = useAltScreen && options?.repaintOnResize;
+  if (repaint) process.stdout.on('resize', onResize);
+  const originalWrite = process.stdout.write;
+  if (repaint) {
+    const boundWrite = originalWrite.bind(process.stdout);
+    process.stdout.write = ((
+      chunk: Uint8Array | string,
+      encodingOrCb?: BufferEncoding | ((error?: Error | null) => void),
+      cb?: (error?: Error | null) => void,
+    ) => {
+      const data = typeof chunk === 'string' ? chunk.replaceAll('\x1b[3J', '') : chunk;
+      if (typeof data === 'string' && data.includes('\x1b[2J')) {
+        if (typeof encodingOrCb === 'function') encodingOrCb(null);
+        else cb?.(null);
+        return true;
+      }
+      if (repaintPending && typeof data === 'string' && data.includes('\n')) {
+        repaintPending = false;
+        boundWrite('\x1b[H\x1b[0J');
+      }
+      return typeof encodingOrCb === 'function'
+        ? boundWrite(data, encodingOrCb)
+        : boundWrite(data, encodingOrCb, cb);
+    }) as typeof process.stdout.write;
+  }
   try {
     const { waitUntilExit } = render(
       <AltScreenContext.Provider value={useAltScreen}>{element}</AltScreenContext.Provider>,
@@ -188,6 +218,10 @@ export async function renderInteractive(
     // Drain any residual bytes from stdin buffer
     await drainStdin();
   } finally {
+    if (repaint) {
+      process.stdout.write = originalWrite;
+      process.stdout.removeListener('resize', onResize);
+    }
     if (useAltScreen) {
       process.stdout.write(EXIT_ALT_SCREEN);
     } else if (clearOnExit) {

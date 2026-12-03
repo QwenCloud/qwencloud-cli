@@ -41,10 +41,7 @@ describe('getCommandArgs', () => {
     expect(getCommandArgs(cmd)).toEqual([]);
   });
 
-  // H-4: the help formatter renders an `Arguments:` block keyed off each
-  // positional argument's description. getCommandArgs must therefore surface the
-  // description text registered via `.argument(name, description)`, alongside the
-  // existing name()/required fields it already exposes.
+  // The help formatter uses positional argument descriptions in its `Arguments:` section.
   it('exposes the description registered for a positional argument', () => {
     const cmd = new Command().argument('[message...]', 'User prompt, piped stdin prepended');
 

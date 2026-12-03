@@ -168,6 +168,74 @@ function buildCommand(program: import('commander').Command) {
   cmd.action(subscriptionTokenPlanSeatsAction(cmd, getClient));
 }
 
+describe('Seat option validation and migration hints', () => {
+  it.each(['active', 'expired', 'refunded', 'all'])('forwards --status %s', async (status) => {
+    holder.subscriptionTokenPlanService.listTokenPlanSeats.mockResolvedValue(makeResult([]));
+    const result = await runCommand(buildCommand, [
+      'subscription',
+      'tokenplan',
+      'seats',
+      '--status',
+      status,
+      '--format',
+      'json',
+    ]);
+    expect(result.exitCode).toBeUndefined();
+    expect(holder.subscriptionTokenPlanService.listTokenPlanSeats).toHaveBeenCalledWith(
+      expect.objectContaining({ status }),
+    );
+  });
+  it.each(['unknown', '', 'used_up'])(
+    'rejects invalid status %j before querying',
+    async (status) => {
+      const result = await runCommand(buildCommand, [
+        'subscription',
+        'tokenplan',
+        'seats',
+        '--status',
+        status,
+        '--format',
+        'json',
+      ]);
+      expect(result.exitCode).toBe(4);
+      expect(result.stdout).toBe('');
+      expect(holder.subscriptionTokenPlanService.listTokenPlanSeats).not.toHaveBeenCalled();
+    },
+  );
+  it.each([
+    ['--spec-type', 'foo', '--seat-type', 'pro'],
+    ['--spec-type', 'standard', '--seat-type', 'pro'],
+  ])('rejects invalid or conflicting old and new types before querying %j', async (...args) => {
+    const result = await runCommand(buildCommand, [
+      'subscription',
+      'tokenplan',
+      'seats',
+      ...args,
+      '--format',
+      'json',
+    ]);
+    expect(result.exitCode).toBe(4);
+    expect(holder.subscriptionTokenPlanService.listTokenPlanSeats).not.toHaveBeenCalled();
+  });
+
+  it('prints the old-option migration hint before a failed request', async () => {
+    holder.subscriptionTokenPlanService.listTokenPlanSeats.mockRejectedValue(
+      new Error('Mock failure'),
+    );
+    const result = await runCommand(buildCommand, [
+      'subscription',
+      'tokenplan',
+      'seats',
+      '--spec-type',
+      'pro',
+      '--format',
+      'json',
+    ]);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toMatch(/^Warning: --spec-type is deprecated; use --seat-type\./);
+  });
+});
+
 // ────────────────────────────────────────────────────────────────────
 // Tests
 // ────────────────────────────────────────────────────────────────────
@@ -386,9 +454,8 @@ describe('subscription tokenplan seats — auth failure', () => {
       },
     }));
 
-    const { subscriptionTokenPlanSeatsAction: freshAction } = await import(
-      '../../../src/commands/subscription/tokenplan-seats.js'
-    );
+    const { subscriptionTokenPlanSeatsAction: freshAction } =
+      await import('../../../src/commands/subscription/tokenplan-seats.js');
 
     function localBuildCommand(program: import('commander').Command) {
       const sub = program.command('subscription');
@@ -408,5 +475,32 @@ describe('subscription tokenplan seats — auth failure', () => {
       'json',
     ]);
     expect(r.exitCode).toBe(1);
+  });
+});
+
+describe('Strict seat pagination', () => {
+  it.each([
+    ['--page', '0'],
+    ['--page', '-1'],
+    ['--page', '2abc'],
+    ['--page', '2.5'],
+    ['--page', '20000'],
+    ['--page-size', '0'],
+    ['--page-size', '101'],
+    ['--page-size', '2abc'],
+    ['--page-size', '2\n'],
+  ])('rejects %s %j before the service call', async (flag, value) => {
+    const result = await runCommand(buildCommand, [
+      'subscription',
+      'tokenplan',
+      'seats',
+      flag,
+      value,
+      '--format',
+      'json',
+    ]);
+    expect(result.exitCode).toBe(4);
+    expect(JSON.parse(result.stderr).error.code).toBe('INVALID_ARGUMENT');
+    expect(holder.subscriptionTokenPlanService.listTokenPlanSeats).not.toHaveBeenCalled();
   });
 });

@@ -18,9 +18,7 @@ import stripAnsi from 'strip-ansi';
 import type { CategoryNode } from '../../src/types/support.js';
 
 // ── Mock ink: capture useInput callback + provide stub useApp ───────────
-let capturedInputHandler:
-  | ((input: string, key: Record<string, boolean>) => void)
-  | null = null;
+let capturedInputHandler: ((input: string, key: Record<string, boolean>) => void) | null = null;
 const exitMock = vi.fn();
 
 vi.mock('ink', async () => {
@@ -53,10 +51,14 @@ function pressKey(input: string, key: Partial<Record<string, boolean>> = {}): vo
 
 const SAMPLE_TREE: CategoryNode[] = [
   { id: 'cat-1', name: 'Billing' },
-  { id: 'cat-2', name: 'Technical Support', children: [
-    { id: 'cat-2-1', name: 'API Issues' },
-    { id: 'cat-2-2', name: 'SDK Problems' },
-  ]},
+  {
+    id: 'cat-2',
+    name: 'Technical Support',
+    children: [
+      { id: 'cat-2-1', name: 'API Issues' },
+      { id: 'cat-2-2', name: 'SDK Problems' },
+    ],
+  },
   { id: 'cat-3', name: 'Account' },
 ];
 

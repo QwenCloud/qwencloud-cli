@@ -50,12 +50,9 @@ describe('buildBillingBreakdownViewModel', () => {
   });
 
   it('uses an api-key column header when group-by=api-key', () => {
-    const vm = buildBillingBreakdownViewModel(
-      makeBreakdown({ groupBy: 'api-key' }),
-      ctx,
-    );
+    const vm = buildBillingBreakdownViewModel(makeBreakdown({ groupBy: 'api-key' }), ctx);
     expect(vm.columns[0].header.toLowerCase()).toContain('api');
-    expect(vm.columns.some(c => c.header === 'Amount')).toBe(true);
+    expect(vm.columns.some((c) => c.header === 'Amount')).toBe(true);
   });
 
   it('renders an em-dash for zero-amount rows', () => {

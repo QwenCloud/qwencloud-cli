@@ -3,7 +3,10 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render } from 'ink-testing-library';
 import stripAnsi from 'strip-ansi';
 import { WorkspaceListInk } from '../../src/ui/WorkspaceList.js';
-import type { WorkspaceListViewModel, WorkspaceRowViewModel } from '../../src/view-models/workspace/index.js';
+import type {
+  WorkspaceListViewModel,
+  WorkspaceRowViewModel,
+} from '../../src/view-models/workspace/index.js';
 
 function frame(el: React.ReactElement): string {
   const inst = render(el);

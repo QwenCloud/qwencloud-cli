@@ -1,5 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
+import { cleanup } from 'ink-testing-library';
+import * as inkRenderer from '../../src/ui/render.js';
+import { renderPaginatedTable } from '../../src/ui/paginated-table.js';
+import {
+  SUBSCRIPTION_ORDERS_COLUMNS,
+  subscriptionOrderPageLines,
+} from '../../src/ui/SubscriptionOrders.js';
+import { COMMERCIAL_MIN_WIDTHS } from '../../src/ui/commercialOutput.js';
+import { stripAnsi, visibleWidth } from '../../src/ui/textWrap.js';
+import { renderTokenPlanAddons } from '../../src/ui/TokenPlanAddons.js';
+import { buildTokenPlanAddonsViewModel } from '../../src/view-models/subscription/tokenplan-addons.js';
+import type { TokenPlanAddonsResult } from '../../src/types/tokenplan-addons.js';
 import { render } from 'ink-testing-library';
 
 // ── Mock ink: capture useInput callback + provide stub useApp ───────────────
@@ -17,7 +29,7 @@ vi.mock('ink', async () => {
   };
 });
 
-import { InteractiveTable } from '../../src/ui/InteractiveTable.js';
+import { InteractiveTable, fixedTableFooterFits } from '../../src/ui/InteractiveTable.js';
 
 function frame(el: React.ReactElement): string {
   const inst = render(el);
@@ -76,16 +88,453 @@ afterEach(() => {
   });
 });
 
+describe('Commercial paging contracts through real UI components', () => {
+  const descriptors = new Map<object, Map<string, PropertyDescriptor | undefined>>();
+  const staticFrames: string[] = [];
+  const resize = (width: number, height: number) => {
+    Object.defineProperty(process.stdout, 'columns', { configurable: true, value: width });
+    Object.defineProperty(process.stdout, 'rows', { configurable: true, value: height });
+    process.stdout.emit('resize');
+  };
+  const addonPage = (page: number, pagination: Partial<TokenPlanAddonsResult['pagination']> = {}) =>
+    buildTokenPlanAddonsViewModel(
+      {
+        parent: null,
+        items: [
+          {
+            addonId: `addon-page-${page}`,
+            status: 'active',
+            startAt: null,
+            endAt: null,
+            totalCredits: '20000.000000000001',
+            remainingCredits: '0',
+            remainingPct: 0,
+          },
+        ],
+        pagination: { page, pageSize: 1, totalCount: 3, hasMore: page < 3, ...pagination },
+        completeness: 'complete',
+        diagnostics: [],
+        exitCode: 0,
+      },
+      'team',
+    );
+  const navigation = (loadPage: (page: number) => Promise<ReturnType<typeof addonPage>>) => ({
+    loadPage,
+    signal: new AbortController().signal,
+    onInterrupt: vi.fn(),
+  });
+  const orderRows = (page: number): Record<string, string>[] => [
+    {
+      orderId: `order-page-${page}`,
+      subscriptionName: 'Enterprise',
+      planOrSeatName: 'Team 5',
+      orderTypeLabel: 'New',
+      billingTerm: 'Yearly',
+      createdAt: '2026-11-01 12:34:56',
+      paidAt: '2026-11-01 12:35:00',
+      statusLabel: 'Paid',
+      pretax: '0.100000000001 USD',
+      tax: '0.023456789011 USD',
+      amount: '0.123456789012 USD',
+    },
+  ];
+  const tablePage = (page: number, totals: number) => ({
+    rows: orderRows(page).map((row) => SUBSCRIPTION_ORDERS_COLUMNS.map(({ key }) => row[key])),
+    renderLines: (width: number) =>
+      subscriptionOrderPageLines(orderRows(page), width, page - 1) ?? [],
+    totals: Array.from({ length: totals }, (_, index) => `total-${index}: 0.123456789012 USD`),
+    notes: ['Complete note.'],
+  });
+  beforeEach(() => {
+    for (const [stream, keys] of [
+      [process.stdin, ['isTTY']],
+      [process.stdout, ['isTTY', 'columns', 'rows']],
+    ] as const) {
+      descriptors.set(
+        stream,
+        new Map(keys.map((key) => [key, Object.getOwnPropertyDescriptor(stream, key)])),
+      );
+      Object.defineProperty(stream, 'isTTY', { configurable: true, value: true });
+    }
+    resize(240, 40);
+    staticFrames.length = 0;
+    vi.spyOn(inkRenderer, 'renderWithInk').mockImplementation(async (element) => {
+      const view = render(element);
+      try {
+        staticFrames.push(stripAnsi(view.lastFrame() ?? ''));
+      } finally {
+        view.unmount();
+      }
+    });
+  });
+  afterEach(async () => {
+    cleanup();
+    await new Promise((done) => setImmediate(done));
+    vi.restoreAllMocks();
+    for (const [stream, keys] of descriptors)
+      for (const [key, descriptor] of keys) {
+        if (descriptor) Object.defineProperty(stream, key, descriptor);
+        else Reflect.deleteProperty(stream, key);
+      }
+    descriptors.clear();
+  });
+
+  it.each([
+    { totalCount: 4 },
+    { totalCount: 2 },
+    { page: 1 },
+    { pageSize: 2 },
+    { totalCount: null },
+  ])('rejects changed addon pagination before committing the next page: %j', async (pagination) => {
+    const loadPage = vi.fn(async () => addonPage(2, pagination));
+    const onInterrupt = vi.fn();
+    vi.spyOn(inkRenderer, 'renderInteractive').mockImplementation(async (element) => {
+      const view = render(element);
+      try {
+        await vi.waitFor(() => expect(view.lastFrame()).toContain('addon-page-1'));
+        capturedInputHandler?.('n', {});
+        await vi.waitFor(() => expect(exitMock).toHaveBeenCalledOnce());
+        expect(view.lastFrame()).toContain('Rerun the query to refresh the pages.');
+        expect(view.lastFrame()).toContain('Page 1/3');
+        expect(view.lastFrame()).not.toContain('addon-page-2');
+      } finally {
+        view.unmount();
+      }
+    });
+    await expect(
+      renderTokenPlanAddons(addonPage(1), { ...navigation(loadPage), onInterrupt }),
+    ).rejects.toMatchObject({ code: 'PAGINATION_CHANGED', exitCode: 1 });
+    expect(loadPage).toHaveBeenCalledExactlyOnceWith(2);
+    expect(onInterrupt).not.toHaveBeenCalled();
+    expect(staticFrames).toEqual([]);
+  });
+
+  it('keeps verified addon totals, metadata and zero Credits on normal and cached returns', async () => {
+    const loadPage = vi.fn(async (page: number) => addonPage(page));
+    vi.spyOn(inkRenderer, 'renderInteractive').mockImplementation(async (element) => {
+      const view = render(element);
+      try {
+        await vi.waitFor(() => expect(view.lastFrame()).toContain('addon-page-1'));
+        for (const [key, page] of [
+          ['n', 2],
+          ['p', 1],
+          ['n', 2],
+        ] as const) {
+          capturedInputHandler?.(key, {});
+          await vi.waitFor(() => expect(view.lastFrame()).toContain(`addon-page-${page}`));
+          expect(view.lastFrame()).toContain(`Page ${page}/3`);
+          expect(view.lastFrame()).toContain('Showing 1 of 3');
+          expect(view.lastFrame()).toContain('20000.000000000001');
+        }
+        expect(loadPage).toHaveBeenCalledExactlyOnceWith(2);
+        resize(60, 30);
+        await vi.waitFor(() => expect(view.lastFrame()).toContain('Add-on ID: addon-page-2'));
+        expect(view.lastFrame()).toContain('Remaining Credits: 0');
+        resize(240, 40);
+        await vi.waitFor(() => expect(view.lastFrame()).toContain(' │ '));
+        expect(view.lastFrame()).toContain('addon-page-2');
+        expect(exitMock).not.toHaveBeenCalled();
+        capturedInputHandler?.('q', {});
+        expect(exitMock).toHaveBeenCalledOnce();
+      } finally {
+        view.unmount();
+      }
+    });
+    await renderTokenPlanAddons(addonPage(1), navigation(loadPage));
+    expect(staticFrames).toEqual([]);
+  });
+
+  it('prints the full addon page without entering interaction at 12 by 6', async () => {
+    resize(12, 6);
+    const interactive = vi.spyOn(inkRenderer, 'renderInteractive').mockResolvedValue(undefined);
+    const loadPage = vi.fn(async (page: number) => addonPage(page));
+    await renderTokenPlanAddons(addonPage(1), navigation(loadPage));
+    expect(interactive).not.toHaveBeenCalled();
+    expect(loadPage).not.toHaveBeenCalled();
+    expect(staticFrames).toHaveLength(1);
+    const compact = staticFrames[0].replace(/\s/g, '');
+    expect(compact).toContain('addon-page-1');
+    expect(compact).toContain('20000.000000000001');
+    expect(compact).toContain('Page1/3Pagesize1Showing1/3Hasmore:yes');
+    expect(compact).toContain('Thecurrentpageisshowninfull.');
+  });
+
+  it('propagates Ctrl+C as exit 130 while the real addon paginator is loading', async () => {
+    let finish: ((page: ReturnType<typeof addonPage>) => void) | undefined;
+    const loadPage = vi.fn(
+      () =>
+        new Promise<ReturnType<typeof addonPage>>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const options = navigation(loadPage);
+    vi.spyOn(inkRenderer, 'renderInteractive').mockImplementation(async (element) => {
+      const view = render(element);
+      try {
+        await vi.waitFor(() => expect(view.lastFrame()).toContain('addon-page-1'));
+        capturedInputHandler?.('n', {});
+        await vi.waitFor(() => expect(view.lastFrame()).toContain('Loading page 2'));
+        expect(view.lastFrame()).toContain('Page 1/3');
+        capturedInputHandler?.('c', { ctrl: true });
+        expect(exitMock).toHaveBeenCalledOnce();
+      } finally {
+        view.unmount();
+      }
+    });
+    try {
+      await expect(renderTokenPlanAddons(addonPage(1), options)).rejects.toMatchObject({
+        code: 'INTERRUPTED',
+        exitCode: 130,
+      });
+      expect(options.onInterrupt).toHaveBeenCalledOnce();
+      expect(staticFrames).toEqual([]);
+    } finally {
+      finish?.(addonPage(2));
+    }
+  });
+
+  it.each([0, 1, 3])('prints full commercial orders at 12 by 6 with %s totals', async (totals) => {
+    resize(12, 6);
+    const interactive = vi.spyOn(inkRenderer, 'renderInteractive').mockResolvedValue(undefined);
+    const loadPage = vi.fn(async () => tablePage(2, totals));
+    await renderPaginatedTable({
+      title: 'SUBSCRIPTION ORDERS',
+      headers: SUBSCRIPTION_ORDERS_COLUMNS.map(({ header }) => header),
+      total: 3,
+      pageSize: 1,
+      page: 1,
+      summaryFooter: true,
+      minWidths: COMMERCIAL_MIN_WIDTHS.orders,
+      initial: tablePage(1, totals),
+      loadPage,
+    });
+    expect(interactive).not.toHaveBeenCalled();
+    expect(loadPage).not.toHaveBeenCalled();
+    expect(staticFrames).toHaveLength(1);
+    const compact = staticFrames[0].replace(/\s/g, '');
+    for (const { key, header } of SUBSCRIPTION_ORDERS_COLUMNS)
+      expect(compact).toContain(`${header}:${orderRows(1)[0][key]}`.replace(/\s/g, ''));
+    expect(compact).toContain('Page1/3Pagesize1Showing1/3Hasmore:yes');
+    for (let index = 0; index < totals; index++)
+      expect(compact).toContain(`total-${index}:0.123456789012USD`);
+    expect(compact).toContain('Completenote.');
+    expect(compact).toContain('Thecurrentpageisshowninfull.');
+    expect(staticFrames[0].split('\n').every((line) => visibleWidth(line) <= 12)).toBe(true);
+  });
+
+  it.each([0, 1, 3])(
+    'reserves exactly one body and loading line with %s totals',
+    async (totals) => {
+      const loadPage = vi.fn(async () => ({ rows: [['second']], renderLines: () => ['second'] }));
+      const options = {
+        title: 'ORDERS',
+        headers: ['ID'],
+        total: 2,
+        pageSize: 1,
+        page: 1,
+        summaryFooter: true,
+        initial: {
+          rows: [['first']],
+          renderLines: () => ['first'],
+          totals: Array.from({ length: totals }, (_, index) => `total-${index}`),
+        },
+        loadPage,
+      };
+      resize(240, 5 + totals);
+      const interactive = vi.spyOn(inkRenderer, 'renderInteractive').mockResolvedValue(undefined);
+      await renderPaginatedTable(options);
+      expect(interactive).not.toHaveBeenCalled();
+      expect(staticFrames).toHaveLength(1);
+      resize(240, 6 + totals);
+      interactive.mockImplementation(async (element) => {
+        const view = render(element);
+        try {
+          await vi.waitFor(() => expect(view.lastFrame()).toContain('first'));
+          expect(exitMock).not.toHaveBeenCalled();
+          expect((view.lastFrame() ?? '').split('\n').length).toBeLessThan(6 + totals);
+          capturedInputHandler?.('n', {});
+          await vi.waitFor(() => expect(view.lastFrame()).toContain('second'));
+          expect(exitMock).not.toHaveBeenCalled();
+        } finally {
+          view.unmount();
+        }
+      });
+      await renderPaginatedTable(options);
+      expect(interactive).toHaveBeenCalledOnce();
+      expect(staticFrames).toHaveLength(1);
+    },
+  );
+
+  describe.each([0, 1, 3])('committed-page fallback with %s totals', (totals) => {
+    it.each(['committed', 'loading-resolve', 'loading-reject'] as const)(
+      'ignores late requests and keys after %s resize',
+      async (state) => {
+        let finish: ((page: ReturnType<typeof tablePage>) => void) | undefined;
+        let fail: ((error: Error) => void) | undefined;
+        const pending = new Promise<ReturnType<typeof tablePage>>((resolve, reject) => {
+          finish = resolve;
+          fail = reject;
+        });
+        const loadPage = vi.fn(async (page: number) =>
+          page === 2 ? tablePage(2, totals) : pending,
+        );
+        const onInterrupt = vi.fn();
+        vi.spyOn(inkRenderer, 'renderInteractive').mockImplementation(async (element) => {
+          const view = render(element);
+          try {
+            await vi.waitFor(() => expect(view.lastFrame()).toContain('order-page-1'));
+            capturedInputHandler?.('n', {});
+            await vi.waitFor(() => expect(view.lastFrame()).toContain('order-page-2'));
+            if (state !== 'committed') {
+              capturedInputHandler?.('n', {});
+              await vi.waitFor(() => expect(view.lastFrame()).toContain('Loading page 3'));
+              expect(view.lastFrame()).toContain('Page 2/3');
+            }
+            resize(12, 6);
+            await vi.waitFor(() => expect(exitMock).toHaveBeenCalledOnce());
+            if (state === 'loading-reject') fail?.(new Error('late failure'));
+            else finish?.(tablePage(3, totals));
+            capturedInputHandler?.('c', { ctrl: true });
+            capturedInputHandler?.('n', {});
+            await new Promise((done) => setImmediate(done));
+            expect(exitMock).toHaveBeenCalledOnce();
+            expect(view.lastFrame()).not.toContain('late failure');
+          } finally {
+            view.unmount();
+          }
+        });
+        await renderPaginatedTable({
+          title: 'SUBSCRIPTION ORDERS',
+          headers: SUBSCRIPTION_ORDERS_COLUMNS.map(({ header }) => header),
+          total: 3,
+          pageSize: 1,
+          page: 1,
+          summaryFooter: true,
+          minWidths: COMMERCIAL_MIN_WIDTHS.orders,
+          initial: tablePage(1, totals),
+          loadPage,
+          onInterrupt,
+        });
+        expect(staticFrames).toHaveLength(1);
+        const compact = staticFrames[0].replace(/\s/g, '');
+        for (const { key, header } of SUBSCRIPTION_ORDERS_COLUMNS)
+          expect(compact).toContain(`${header}:${orderRows(2)[0][key]}`.replace(/\s/g, ''));
+        expect(compact).not.toMatch(/order-page-[13]|latefailure/);
+        expect(compact).toContain('Page2/3Pagesize1Showing1/3Hasmore:yes');
+        expect(compact).toContain('Completenote.');
+        expect(compact).toContain('Thecurrentpageisshowninfull.');
+        for (let index = 0; index < totals; index++)
+          expect(compact).toContain(`total-${index}:0.123456789012USD`);
+        expect(onInterrupt).not.toHaveBeenCalled();
+        expect(loadPage.mock.calls.map(([page]) => page)).toEqual(
+          state === 'committed' ? [2] : [2, 3],
+        );
+      },
+    );
+  });
+});
+
 describe('<InteractiveTable /> rendering branches', () => {
-  it('shows loading state when no initialRows', () => {
-    const loadPage = vi.fn().mockReturnValue(new Promise(() => {})); // never resolves
+  it('wraps the complete summary without confusing data rows and viewport lines', () => {
+    Object.defineProperty(process.stdout, 'columns', { value: 32, configurable: true });
+    setTermRows(22);
+    const summary = 'Page 1/2 | Page size 40 | Showing 40 of 80 | Has more: yes';
     const out = frame(
       <InteractiveTable
         columns={cols}
-        totalItems={10}
-        perPage={5}
+        totalItems={80}
+        perPage={40}
+        loadPage={vi.fn()}
+        initialRows={makeRows(40)}
+        paginationSummary={() => summary}
+      />,
+    );
+    expect(out.replace(/\s+/g, '')).toContain(summary.replace(/\s+/g, ''));
+    expect(out).toContain('row-01');
+    expect(out).not.toContain('row-40');
+    expect(out.split('\n').length).toBeLessThanOrEqual(22);
+    expect(out.split('\n').every((line) => line.length <= 32)).toBe(true);
+  });
+
+  it('scrolls long scope context together with rows when the summary uses multiple lines', () => {
+    Object.defineProperty(process.stdout, 'columns', { value: 32, configurable: true });
+    setTermRows(22);
+    const { lastFrame, unmount } = render(
+      <InteractiveTable
+        columns={cols}
+        totalItems={80}
+        perPage={40}
+        loadPage={vi.fn()}
+        initialRows={makeRows(40)}
+        contextLines={Array.from({ length: 10 }, (_, index) => `scope-${index}`)}
+        paginationSummary={() => 'Page 1/2 | Page size 40 | Showing 40 of 80 | Has more: yes'}
+      />,
+    );
+    try {
+      expect(lastFrame()).toContain('scope-0');
+      expect((lastFrame() ?? '').split('\n').length).toBeLessThanOrEqual(22);
+      for (let index = 0; index < 11; index++) capturedInputHandler!('j', {});
+      expect(lastFrame()).not.toContain('scope-0');
+      expect(lastFrame()).toContain('row-01');
+      expect((lastFrame() ?? '').split('\n').length).toBeLessThanOrEqual(22);
+    } finally {
+      unmount();
+    }
+  });
+
+  it('keeps summaries on the displayed page through pending loads and cached navigation', async () => {
+    let resolvePage: (rows: Record<string, string>[]) => void = () => {};
+    const loadPage = vi.fn<(page: number) => Promise<Record<string, string>[]>>(
+      () =>
+        new Promise((resolve) => {
+          resolvePage = resolve;
+        }),
+    );
+    const { lastFrame, unmount } = render(
+      <InteractiveTable
+        columns={cols}
+        totalItems={2}
+        perPage={1}
         loadPage={loadPage}
-      />
+        initialRows={[{ id: 'first-record', val: 'one' }]}
+        paginationSummary={(page) => `summary-of-page-${page}`}
+        footerTotals={(page) => [`total-of-page-${page}`]}
+        footerNotes={(page) => [`note-of-page-${page}`]}
+      />,
+    );
+    try {
+      capturedInputHandler!('n', {});
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(lastFrame()).toContain('summary-of-page-1');
+      expect(lastFrame()).not.toContain('summary-of-page-2');
+      expect(lastFrame()).toContain('total-of-page-1');
+      expect(lastFrame()).not.toContain('total-of-page-2');
+      resolvePage([{ id: 'second-record', val: 'two' }]);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(lastFrame()).toContain('summary-of-page-2');
+      expect(lastFrame()).toContain('total-of-page-2');
+      expect(lastFrame()).not.toContain('total-of-page-1');
+      expect(lastFrame()!.indexOf('q/↵ quit')).toBeLessThan(
+        lastFrame()!.indexOf('total-of-page-2'),
+      );
+      expect(lastFrame()!.indexOf('total-of-page-2')).toBeLessThan(
+        lastFrame()!.indexOf('note-of-page-2'),
+      );
+      capturedInputHandler!('p', {});
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(lastFrame()).toContain('summary-of-page-1');
+      expect(lastFrame()).not.toContain('second-record');
+      expect(lastFrame()).toContain('total-of-page-1');
+      expect(loadPage).toHaveBeenCalledExactlyOnceWith(2);
+    } finally {
+      unmount();
+    }
+  });
+
+  it('shows loading state when no initialRows', () => {
+    const loadPage = vi.fn().mockReturnValue(new Promise(() => {})); // never resolves
+    const out = frame(
+      <InteractiveTable columns={cols} totalItems={10} perPage={5} loadPage={loadPage} />,
     );
     expect(out).toContain('Loading');
   });
@@ -99,7 +548,7 @@ describe('<InteractiveTable /> rendering branches', () => {
         perPage={5}
         loadPage={loadPage}
         initialRows={[{ id: 'r1', val: 'v1' }]}
-      />
+      />,
     );
     expect(out).toContain('r1');
     expect(out).not.toContain('Loading');
@@ -109,12 +558,7 @@ describe('<InteractiveTable /> rendering branches', () => {
   it('renders error state when loadPage rejects', async () => {
     const loadPage = vi.fn().mockRejectedValue(new Error('network down'));
     const { lastFrame, unmount } = render(
-      <InteractiveTable
-        columns={cols}
-        totalItems={5}
-        perPage={5}
-        loadPage={loadPage}
-      />
+      <InteractiveTable columns={cols} totalItems={5} perPage={5} loadPage={loadPage} />,
     );
     await new Promise((r) => setTimeout(r, 20));
     expect(lastFrame()).toMatch(/Error.*network down/);
@@ -131,7 +575,7 @@ describe('<InteractiveTable /> rendering branches', () => {
         initialRows={[{ id: 'r1', val: 'v1' }]}
         title="My Title"
         subtitle="My Sub"
-      />
+      />,
     );
     expect(out).toContain('My Title');
   });
@@ -145,7 +589,7 @@ describe('<InteractiveTable /> rendering branches', () => {
         loadPage={vi.fn()}
         initialRows={[{ id: 'r1', val: 'v1' }]}
         footer={{ id: 'TOTAL', val: '1' }}
-      />
+      />,
     );
     expect(out).toContain('TOTAL');
   });
@@ -158,7 +602,7 @@ describe('<InteractiveTable /> rendering branches', () => {
         perPage={5}
         loadPage={vi.fn()}
         initialRows={[{ id: 'r1', val: 'v1' }]}
-      />
+      />,
     );
     expect(out).toMatch(/Page 1\/4/);
     expect(out).toContain('next');
@@ -167,6 +611,98 @@ describe('<InteractiveTable /> rendering branches', () => {
 });
 
 describe('<InteractiveTable /> keyboard interactions (via mocked useInput)', () => {
+  it.each(['next', 'previous'])(
+    'retries a failed %s page from the page still displayed',
+    async (direction) => {
+      const loadPage = vi
+        .fn<(page: number) => Promise<Record<string, string>[]>>()
+        .mockRejectedValueOnce(new Error('Mock unavailable'))
+        .mockResolvedValueOnce([{ id: 'retry-success', val: 'ready' }]);
+      const { lastFrame, unmount } = render(
+        <InteractiveTable
+          columns={cols}
+          totalItems={3}
+          perPage={1}
+          loadPage={loadPage}
+          initialPage={2}
+          initialRows={[{ id: 'page-two', val: 'current' }]}
+          footerTotals={(page) => [`TOTAL: page-${page}`]}
+        />,
+      );
+      try {
+        const key = direction === 'next' ? 'n' : 'p';
+        const requested = direction === 'next' ? 3 : 1;
+        capturedInputHandler!(key, {});
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(lastFrame()).toContain('Page 2/3');
+        expect(lastFrame()).toContain(`(page ${requested})`);
+        expect(lastFrame()).toContain('TOTAL: page-2');
+        expect(lastFrame()).not.toContain(`TOTAL: page-${requested}`);
+        capturedInputHandler!(key, {});
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(loadPage.mock.calls).toEqual([[requested], [requested]]);
+        expect(lastFrame()).toContain('retry-success');
+        expect(lastFrame()).toContain(`Page ${requested}/3`);
+        expect(lastFrame()).toContain(`TOTAL: page-${requested}`);
+        expect(lastFrame()).not.toContain('Mock unavailable');
+        expect(exitMock).not.toHaveBeenCalled();
+      } finally {
+        unmount();
+      }
+    },
+  );
+
+  it('exits after notifying a page error when the consumer explicitly requests it', async () => {
+    const failure = new Error('Mock unavailable');
+    const onLoadError = vi.fn();
+    const { unmount } = render(
+      <InteractiveTable
+        columns={cols}
+        totalItems={2}
+        perPage={1}
+        loadPage={vi.fn().mockRejectedValue(failure)}
+        initialRows={[{ id: 'first', val: 'current' }]}
+        onLoadError={onLoadError}
+        exitOnLoadError
+      />,
+    );
+    try {
+      capturedInputHandler!('n', {});
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(onLoadError).toHaveBeenCalledExactlyOnceWith(failure);
+      expect(exitMock).toHaveBeenCalledTimes(1);
+    } finally {
+      unmount();
+    }
+  });
+
+  it('clamps the stored scroll position when the terminal grows and then shrinks', async () => {
+    setTermRows(12);
+    const { lastFrame, unmount } = render(
+      <InteractiveTable
+        columns={cols}
+        totalItems={10}
+        perPage={10}
+        loadPage={vi.fn()}
+        initialRows={makeRows(10)}
+      />,
+    );
+    try {
+      for (let index = 0; index < 20; index++) capturedInputHandler!('j', {});
+      expect(lastFrame()).toContain('row-10');
+      setTermRows(40);
+      process.stdout.emit('resize');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(lastFrame()).toContain('row-01');
+      setTermRows(12);
+      process.stdout.emit('resize');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(lastFrame()).toContain('row-01');
+      expect(lastFrame()).not.toContain('row-10');
+    } finally {
+      unmount();
+    }
+  });
   it('calls exit() on q', () => {
     const { unmount } = render(
       <InteractiveTable
@@ -175,7 +711,7 @@ describe('<InteractiveTable /> keyboard interactions (via mocked useInput)', () 
         perPage={5}
         loadPage={vi.fn()}
         initialRows={[{ id: 'r1', val: 'v1' }]}
-      />
+      />,
     );
     expect(capturedInputHandler).toBeTruthy();
     capturedInputHandler!('q', {});
@@ -191,7 +727,7 @@ describe('<InteractiveTable /> keyboard interactions (via mocked useInput)', () 
         perPage={5}
         loadPage={vi.fn()}
         initialRows={[{ id: 'r1', val: 'v1' }]}
-      />
+      />,
     );
     capturedInputHandler!('', { escape: true });
     expect(exitMock).toHaveBeenCalledTimes(1);
@@ -206,7 +742,7 @@ describe('<InteractiveTable /> keyboard interactions (via mocked useInput)', () 
         perPage={5}
         loadPage={vi.fn()}
         initialRows={[{ id: 'r1', val: 'v1' }]}
-      />
+      />,
     );
     capturedInputHandler!('', { return: true });
     expect(exitMock).toHaveBeenCalledTimes(1);
@@ -222,7 +758,7 @@ describe('<InteractiveTable /> keyboard interactions (via mocked useInput)', () 
         perPage={5}
         loadPage={loadPage}
         initialRows={[{ id: 'p1', val: 'v1' }]}
-      />
+      />,
     );
     capturedInputHandler!('n', {});
     await new Promise((r) => setTimeout(r, 20));
@@ -239,7 +775,7 @@ describe('<InteractiveTable /> keyboard interactions (via mocked useInput)', () 
         perPage={5}
         loadPage={loadPage}
         initialRows={[{ id: 'p1', val: 'v1' }]}
-      />
+      />,
     );
     capturedInputHandler!('', { rightArrow: true });
     await new Promise((r) => setTimeout(r, 20));
@@ -256,7 +792,7 @@ describe('<InteractiveTable /> keyboard interactions (via mocked useInput)', () 
         perPage={5}
         loadPage={loadPage}
         initialRows={[{ id: 'r1', val: 'v1' }]}
-      />
+      />,
     );
     capturedInputHandler!('n', {});
     capturedInputHandler!('', { rightArrow: true });
@@ -273,7 +809,7 @@ describe('<InteractiveTable /> keyboard interactions (via mocked useInput)', () 
         perPage={5}
         loadPage={loadPage}
         initialPage={3}
-      />
+      />,
     );
     await new Promise((r) => setTimeout(r, 20));
     loadPage.mockClear();
@@ -292,7 +828,7 @@ describe('<InteractiveTable /> keyboard interactions (via mocked useInput)', () 
         perPage={5}
         loadPage={loadPage}
         initialPage={2}
-      />
+      />,
     );
     await new Promise((r) => setTimeout(r, 20));
     loadPage.mockClear();
@@ -311,7 +847,7 @@ describe('<InteractiveTable /> keyboard interactions (via mocked useInput)', () 
         perPage={5}
         loadPage={loadPage}
         initialRows={[{ id: 'r1', val: 'v1' }]}
-      />
+      />,
     );
     loadPage.mockClear();
     capturedInputHandler!('p', {});
@@ -326,15 +862,10 @@ describe('<InteractiveTable /> keyboard interactions (via mocked useInput)', () 
       () =>
         new Promise<any>((r) => {
           resolver = r;
-        })
+        }),
     );
     const { unmount } = render(
-      <InteractiveTable
-        columns={cols}
-        totalItems={20}
-        perPage={5}
-        loadPage={loadPage}
-      />
+      <InteractiveTable columns={cols} totalItems={20} perPage={5} loadPage={loadPage} />,
     );
     // Wait for the initial useEffect to fire loadPage(1)
     await new Promise((r) => setTimeout(r, 20));
@@ -358,7 +889,7 @@ describe('<InteractiveTable /> keyboard interactions (via mocked useInput)', () 
         perPage={5}
         loadPage={loadPage}
         initialRows={[{ id: 'r1', val: 'v1' }]}
-      />
+      />,
     );
     capturedInputHandler!('n', {});
     await new Promise((r) => setTimeout(r, 20));
@@ -371,6 +902,65 @@ describe('<InteractiveTable /> keyboard interactions (via mocked useInput)', () 
     unmount();
   });
 
+  it('shows a later-page failure without exiting and restores synchronized cached pages', async () => {
+    const failure = new Error('Mock later page unavailable');
+    const onLoadError = vi.fn<(error: unknown) => void>();
+    const controller = new AbortController();
+    const loadPage = vi
+      .fn<(page: number) => Promise<Record<string, string>[]>>()
+      .mockResolvedValueOnce([{ id: 'cached-page-two', val: 'second' }])
+      .mockRejectedValueOnce(failure);
+    const { lastFrame, unmount } = render(
+      <InteractiveTable
+        columns={cols}
+        totalItems={3}
+        perPage={1}
+        loadPage={loadPage}
+        initialRows={[{ id: 'cached-page-one', val: 'first' }]}
+        onLoadError={onLoadError}
+        signal={controller.signal}
+      />,
+    );
+    try {
+      expect(lastFrame()).toContain('cached-page-one');
+      expect(lastFrame()).toContain('Page 1/3');
+      capturedInputHandler!('n', {});
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(lastFrame()).toContain('cached-page-two');
+      expect(lastFrame()).toContain('Page 2/3');
+
+      capturedInputHandler!('n', {});
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(lastFrame()).toMatch(/Error.*Mock later page unavailable/);
+      expect(onLoadError).toHaveBeenCalledExactlyOnceWith(failure);
+      expect(exitMock).not.toHaveBeenCalled();
+
+      capturedInputHandler!('p', {});
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(lastFrame()).toContain('cached-page-one');
+      expect(lastFrame()).toContain('Page 1/3');
+      expect(lastFrame()).not.toContain('Mock later page unavailable');
+      expect(lastFrame()).not.toContain('cached-page-two');
+
+      capturedInputHandler!('p', {});
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(lastFrame()).toContain('cached-page-one');
+      expect(lastFrame()).toContain('Page 1/3');
+      expect(lastFrame()).not.toContain('cached-page-two');
+
+      capturedInputHandler!('n', {});
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(lastFrame()).toContain('cached-page-two');
+      expect(lastFrame()).toContain('Page 2/3');
+      expect(lastFrame()).not.toContain('cached-page-one');
+      expect(loadPage.mock.calls).toEqual([[2], [3]]);
+      expect(onLoadError).toHaveBeenCalledTimes(1);
+      expect(exitMock).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+    }
+  });
+
   it('clamps initialPage > totalPages down to totalPages', async () => {
     const loadPage = vi.fn().mockResolvedValue([{ id: 'last', val: '99' }]);
     const { lastFrame, unmount } = render(
@@ -380,7 +970,7 @@ describe('<InteractiveTable /> keyboard interactions (via mocked useInput)', () 
         perPage={5}
         loadPage={loadPage}
         initialPage={99}
-      />
+      />,
     );
     await new Promise((r) => setTimeout(r, 20));
     expect(lastFrame()).toMatch(/Page 1\/1/);
@@ -396,7 +986,7 @@ describe('<InteractiveTable /> keyboard interactions (via mocked useInput)', () 
         perPage={5}
         loadPage={loadPage}
         initialRows={[{ id: 'r1', val: 'v1' }]}
-      />
+      />,
     );
     capturedInputHandler!('z', {});
     capturedInputHandler!('x', {});
@@ -407,12 +997,6 @@ describe('<InteractiveTable /> keyboard interactions (via mocked useInput)', () 
 });
 
 describe('<InteractiveTable /> viewport windowing (row-level scroll)', () => {
-  // ── Viewport slice ────────────────────────────────────────────────────────
-  // termRows small (12) + single page with 40 rows. The visible window
-  // (≈ termRows - RESERVED) is far smaller than 40, so only the head rows are
-  // rendered and the tail row (row-40) must NOT appear in the frame.
-  // Pre-fix the component renders ALL page rows → the not.toContain(row-40)
-  // assertion is RED.
   it('renders only the viewport window, not the entire page', () => {
     setTermRows(12);
     const out = frame(
@@ -422,7 +1006,7 @@ describe('<InteractiveTable /> viewport windowing (row-level scroll)', () => {
         perPage={40}
         loadPage={vi.fn()}
         initialRows={makeRows(40)}
-      />
+      />,
     );
     // Head of the page is inside the window.
     expect(out).toContain('row-01');
@@ -430,11 +1014,6 @@ describe('<InteractiveTable /> viewport windowing (row-level scroll)', () => {
     expect(out).not.toContain('row-40');
   });
 
-  // ── Scroll down ───────────────────────────────────────────────────────────
-  // Triggering ↓ (down arrow) repeatedly advances the window so a previously
-  // hidden row (row-20) becomes visible while the original first row (row-01)
-  // scrolls out. Pre-fix there is no scroll handler → frame never changes →
-  // the "row-20 now visible" / "row-01 gone" assertions are RED.
   it('scrolls the window down on ↓ revealing later rows', () => {
     setTermRows(12);
     const { lastFrame, unmount } = render(
@@ -444,7 +1023,7 @@ describe('<InteractiveTable /> viewport windowing (row-level scroll)', () => {
         perPage={40}
         loadPage={vi.fn()}
         initialRows={makeRows(40)}
-      />
+      />,
     );
     // Initially row-20 is below the window.
     expect(lastFrame() ?? '').not.toContain('row-20');
@@ -470,7 +1049,7 @@ describe('<InteractiveTable /> viewport windowing (row-level scroll)', () => {
         perPage={40}
         loadPage={vi.fn()}
         initialRows={makeRows(40)}
-      />
+      />,
     );
     expect(lastFrame() ?? '').not.toContain('row-15');
     for (let i = 0; i < 14; i++) {
@@ -490,7 +1069,7 @@ describe('<InteractiveTable /> viewport windowing (row-level scroll)', () => {
         perPage={40}
         loadPage={vi.fn()}
         initialRows={makeRows(40)}
-      />
+      />,
     );
     // Scroll down so the top is no longer visible.
     for (let i = 0; i < 19; i++) {
@@ -517,7 +1096,7 @@ describe('<InteractiveTable /> viewport windowing (row-level scroll)', () => {
         perPage={40}
         loadPage={vi.fn()}
         initialRows={makeRows(40)}
-      />
+      />,
     );
     for (let i = 0; i < 14; i++) {
       capturedInputHandler!('j', {});
@@ -548,7 +1127,7 @@ describe('<InteractiveTable /> viewport windowing (row-level scroll)', () => {
         perPage={40}
         loadPage={loadPage}
         initialRows={makeRows(40)}
-      />
+      />,
     );
     // Scroll down inside page 1 first.
     for (let i = 0; i < 19; i++) {
@@ -578,7 +1157,7 @@ describe('<InteractiveTable /> viewport windowing (row-level scroll)', () => {
         perPage={40}
         loadPage={vi.fn()}
         initialRows={makeRows(40)}
-      />
+      />,
     );
     // Scroll far beyond maxOffset.
     for (let i = 0; i < 200; i++) {
@@ -604,7 +1183,7 @@ describe('<InteractiveTable /> viewport windowing (row-level scroll)', () => {
         perPage={40}
         loadPage={vi.fn()}
         initialRows={makeRows(40)}
-      />
+      />,
     );
     const initial = lastFrame() ?? '';
     expect(initial).toContain('row-01');
@@ -624,7 +1203,7 @@ describe('<InteractiveTable /> viewport windowing (row-level scroll)', () => {
     setTermRows(12);
     const loadPage = vi.fn().mockReturnValue(new Promise(() => {})); // never resolves
     const { lastFrame, unmount } = render(
-      <InteractiveTable columns={cols} totalItems={40} perPage={40} loadPage={loadPage} />
+      <InteractiveTable columns={cols} totalItems={40} perPage={40} loadPage={loadPage} />,
     );
     await new Promise((r) => setTimeout(r, 20));
     const loadingFrame = lastFrame() ?? '';
@@ -639,13 +1218,7 @@ describe('<InteractiveTable /> viewport windowing (row-level scroll)', () => {
 });
 
 describe('<InteractiveTable /> natural height (no padding inflation)', () => {
-  // ── No padding ────────────────────────────────────────────────────────────
-  // termRows large (40), content tiny (3 rows). The pre-fix component pads the
-  // output with ~ (termRows - contentLines) trailing blank lines to force Ink's
-  // clearTerminal full-screen path — which causes the exit blank-screen defect.
-  // After removing padLines the frame must render at natural height: the number
-  // of trailing blank lines must be far smaller than termRows, and the total
-  // frame line count must be close to the content height, not inflated to ~40.
+  // Padding the frame to terminal height triggers Ink's full-screen clearing path.
   it('does not pad the frame with trailing blank lines up to terminal height', () => {
     setTermRows(40);
     const out = frame(
@@ -655,7 +1228,7 @@ describe('<InteractiveTable /> natural height (no padding inflation)', () => {
         perPage={5}
         loadPage={vi.fn()}
         initialRows={makeRows(3)}
-      />
+      />,
     );
     const totalLines = out.split('\n').length;
     const trailingBlanks = trailingBlankLineCount(out);
@@ -664,11 +1237,241 @@ describe('<InteractiveTable /> natural height (no padding inflation)', () => {
     expect(out).toContain('row-01');
     expect(out).toContain('row-03');
 
-    // No bulk trailing blank-line inflation toward termRows (40).
-    // Pre-fix padding produces ~30+ trailing blank lines → RED here.
     expect(trailingBlanks).toBeLessThan(8);
-    // Natural total height stays well below the terminal height.
-    // Pre-fix the frame is inflated to ≈ termRows (40) → RED here.
     expect(totalLines).toBeLessThan(20);
+  });
+});
+
+describe('<InteractiveTable /> long query context', () => {
+  it('scrolls context and complete page fields within a short terminal while retaining navigation', () => {
+    setTermRows(10);
+    Object.defineProperty(process.stdout, 'columns', { value: 60, configurable: true });
+    const contextLines = Array.from(
+      { length: 30 },
+      (_, index) => `ctx-${String(index + 1).padStart(2, '0')}`,
+    );
+    const fullId = 'mock-full-bill-identifier-12345678901234567890';
+    const { lastFrame, unmount } = render(
+      <InteractiveTable
+        columns={cols}
+        totalItems={1}
+        perPage={1}
+        loadPage={vi.fn()}
+        initialRows={[{ id: fullId, val: '0.30 USD' }]}
+        contextLines={contextLines}
+        renderPageLines={(rows) => [
+          `Bill Item: ${rows[0]!.id}`,
+          `Pretax: ${rows[0]!.val}`,
+          'Tax: unknown',
+        ]}
+      />,
+    );
+    try {
+      const initial = lastFrame() ?? '';
+      expect(initial).toContain('ctx-01');
+      expect(initial).not.toContain('ctx-30');
+      expect(initial).toContain('Page 1/1');
+      expect(initial).toContain('quit');
+      expect(initial.split('\n').length).toBeLessThanOrEqual(10);
+
+      const visibleFrames = [initial];
+      for (let index = 0; index < 100; index++) {
+        capturedInputHandler!('j', {});
+        const current = lastFrame() ?? '';
+        expect(current.split('\n').length).toBeLessThanOrEqual(10);
+        visibleFrames.push(current);
+      }
+      const observed = visibleFrames.join('\n');
+      const observedLines = observed.split('\n').map((line) => line.trim());
+      for (const contextLine of contextLines) expect(observedLines).toContain(contextLine);
+      expect(observed).toContain('ctx-30');
+      expect(observed).toContain(fullId);
+      expect(observed).toContain('Pretax: 0.30 USD');
+      expect(observed).toContain('Tax: unknown');
+      const bottom = lastFrame() ?? '';
+      expect(bottom).toContain('Pretax: 0.30 USD');
+      expect(bottom).toContain('Tax: unknown');
+      expect(bottom).not.toContain('ctx-01');
+      expect(bottom).toContain('Page 1/1');
+      expect(bottom).toContain('quit');
+      expect(bottom.split('\n').length).toBeLessThanOrEqual(10);
+
+      for (let index = 0; index < 100; index++) capturedInputHandler!('k', {});
+      const top = lastFrame() ?? '';
+      expect(top).toContain('ctx-01');
+      expect(top).not.toContain('ctx-30');
+      expect(top).toContain('Page 1/1');
+      expect(top.split('\n').length).toBeLessThanOrEqual(10);
+      expect(exitMock).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+    }
+  });
+});
+
+describe('Commercial summary and notes in a short viewport', () => {
+  it.each(['resolve', 'reject'] as const)(
+    'ignores keys and a late %s after the committed page falls back',
+    async (outcome) => {
+      setTermRows(40);
+      let resolvePage: ((rows: Record<string, string>[]) => void) | undefined;
+      let rejectPage: ((error: Error) => void) | undefined;
+      const pending = new Promise<Record<string, string>[]>((resolve, reject) => {
+        resolvePage = resolve;
+        rejectPage = reject;
+      });
+      const loadPage = vi.fn().mockReturnValue(pending);
+      const onStaticFallback = vi.fn();
+      const onLoadError = vi.fn();
+      const onExit = vi.fn();
+      const props = {
+        columns: cols,
+        totalItems: 2,
+        perPage: 1,
+        initialRows: [{ id: 'committed-record', val: '1' }],
+        loadPage,
+        footerTotals: () => Array.from({ length: 10 }, (_, index) => `total-${index}`),
+        onStaticFallback,
+        onLoadError,
+        onExit,
+      };
+      const view = render(<InteractiveTable {...props} />);
+      try {
+        capturedInputHandler?.('n', {});
+        await vi.waitFor(() => expect(loadPage).toHaveBeenCalledExactlyOnceWith(2));
+        setTermRows(5);
+        process.stdout.emit('resize');
+        view.rerender(<InteractiveTable {...props} />);
+        await vi.waitFor(() => expect(onStaticFallback).toHaveBeenCalledExactlyOnceWith(1));
+        capturedInputHandler?.('q', {});
+        if (outcome === 'resolve') resolvePage?.([{ id: 'late-record', val: '2' }]);
+        else rejectPage?.(new Error('Late failure.'));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        setTermRows(40);
+        process.stdout.emit('resize');
+        view.rerender(<InteractiveTable {...props} />);
+        await vi.waitFor(() => expect(view.lastFrame()).toContain('Page 1/2'));
+        expect(view.lastFrame()).toContain('committed-record');
+        expect(view.lastFrame()).not.toContain('late-record');
+        expect(view.lastFrame()).not.toContain('Late failure.');
+        expect(onLoadError).not.toHaveBeenCalled();
+        expect(onExit).not.toHaveBeenCalled();
+        expect(exitMock).toHaveBeenCalledTimes(1);
+        expect(onStaticFallback).toHaveBeenCalledTimes(1);
+      } finally {
+        view.unmount();
+      }
+    },
+  );
+
+  it.each([
+    [12, 9, 1, true],
+    [12, 10, 1, false],
+    [5, 3, 1, false],
+  ] as const)(
+    'checks fixed footer capacity for %s rows and %s footer rows',
+    (rows, footer, decoration, fits) => {
+      expect(fixedTableFooterFits(rows, footer, decoration)).toBe(fits);
+    },
+  );
+  it('falls back using the last committed page when a pending load meets a short resize', async () => {
+    setTermRows(40);
+    const onStaticFallback = vi.fn();
+    const loadPage = vi.fn().mockReturnValue(new Promise(() => {}));
+    const totals = () => Array.from({ length: 10 }, (_, index) => `total-${index}`);
+    const props = {
+      columns: cols,
+      totalItems: 2,
+      perPage: 1,
+      initialRows: makeRows(1),
+      loadPage,
+      footerTotals: totals,
+      onStaticFallback,
+    };
+    const view = render(<InteractiveTable {...props} />);
+    try {
+      capturedInputHandler?.('n', {});
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      setTermRows(5);
+      process.stdout.emit('resize');
+      view.rerender(<InteractiveTable {...props} />);
+      await vi.waitFor(() => expect(onStaticFallback).toHaveBeenCalledExactlyOnceWith(1));
+      expect(exitMock).toHaveBeenCalledTimes(1);
+      expect(view.lastFrame()).not.toContain('total-9');
+    } finally {
+      view.unmount();
+    }
+  });
+  it('pins totals and navigation while overflowing notes scroll with the records', async () => {
+    setTermRows(12);
+    Object.defineProperty(process.stdout, 'columns', { value: 40, configurable: true });
+    const inst = render(
+      <InteractiveTable
+        columns={cols}
+        totalItems={1}
+        perPage={1}
+        initialRows={[{ id: 'record', val: '1' }]}
+        loadPage={vi.fn()}
+        contentPadding={0}
+        renderPageLines={() => ['record-body']}
+        paginationSummary={() => 'summary-fixed'}
+        footerTotals={() => ['TOTAL: 9007199254740993.123456789012 USD']}
+        footerNotes={() => ['Notes:', ...Array.from({ length: 12 }, (_, index) => `note-${index}`)]}
+      />,
+    );
+    try {
+      expect(inst.lastFrame()).toContain('record-body');
+      expect(inst.lastFrame()).toContain('summary-fixed');
+      expect(inst.lastFrame()).toContain('TOTAL: 9007199254740993.123456789012 USD');
+      for (let i = 0; i < 30; i++) capturedInputHandler?.('j', {});
+      await vi.waitFor(() => expect(inst.lastFrame()).toContain('note-11'));
+      expect(inst.lastFrame()).toContain('summary-fixed');
+      expect(inst.lastFrame()).toContain('q/↵ quit');
+      expect(inst.lastFrame()).toContain('TOTAL: 9007199254740993.123456789012 USD');
+      expect((inst.lastFrame() ?? '').split('\n').length).toBeLessThanOrEqual(12);
+      for (let i = 0; i < 30; i++) capturedInputHandler?.('k', {});
+      await vi.waitFor(() => expect(inst.lastFrame()).toContain('record-body'));
+    } finally {
+      inst.unmount();
+    }
+  });
+  it('keeps navigation visible while the full summary and all notes can be scrolled', async () => {
+    setTermRows(12);
+    Object.defineProperty(process.stdout, 'columns', { value: 40, configurable: true });
+    const inst = render(
+      <InteractiveTable
+        columns={cols}
+        totalItems={1}
+        perPage={1}
+        initialRows={[{ id: 'record', val: '1' }]}
+        loadPage={vi.fn()}
+        contentPadding={0}
+        renderPageLines={() => ['record-body']}
+        paginationSummary={() => 'complete summary'}
+        formatSummary={() => ['summary-part-1', 'summary-part-2']}
+        footerNotes={() => [
+          'Notes:',
+          'note-first',
+          'note-2',
+          'note-3',
+          'note-4',
+          'note-5',
+          'note-6',
+          'note-last',
+        ]}
+      />,
+    );
+    try {
+      await vi.waitFor(() => expect(inst.lastFrame()).toContain('record-body'));
+      expect(inst.lastFrame()).toContain('q/↵ quit');
+      for (let i = 0; i < 30; i++) capturedInputHandler?.('j', {});
+      await vi.waitFor(() => expect(inst.lastFrame()).toContain('note-last'));
+      expect(inst.lastFrame()).toContain('q/↵ quit');
+      expect((inst.lastFrame() ?? '').split('\n').length).toBeLessThanOrEqual(12);
+      for (let i = 0; i < 30; i++) capturedInputHandler?.('k', {});
+      await vi.waitFor(() => expect(inst.lastFrame()).toContain('record-body'));
+    } finally {
+      inst.unmount();
+    }
   });
 });

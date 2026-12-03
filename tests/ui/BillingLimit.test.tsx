@@ -32,11 +32,14 @@ function makeLimit(overrides: Partial<UsageLimit> = {}): UsageLimit {
 }
 
 describe('BillingLimit (rendered)', () => {
-  it('renders a bordered card with the limit amount visible', () => {
+  it('renders the limit in a four-column table with the PAYG scope note', () => {
     const vm = buildBillingLimitViewModel(makeLimit(), ctx);
     const out = frame(<BillingLimitInk vm={vm} />);
-    expect(out).toContain('Usage Limit');
-    expect(out).toContain('500');
+    expect(out).toMatch(/Status\s+│ Limit\s+│ Alert threshold\s+│ Currency/);
+    expect(out).toMatch(/Active\s+│ 500\.00\s+│ 400\.00%\s+│ USD/);
+    expect(out.replace(/\s+/g, ' ')).toContain(
+      'This limit applies to pay-as-you-go charges only, excluding subscription fees.',
+    );
   });
 
   it('renders em-dash for missing optional fields', () => {
@@ -50,7 +53,10 @@ describe('BillingLimit (rendered)', () => {
   });
 
   it('respects the currency from ViewContext (no hard-coded $)', () => {
-    const vm = buildBillingLimitViewModel(makeLimit({ currency: 'CNY' }), { ...ctx, currency: 'CNY' });
+    const vm = buildBillingLimitViewModel(makeLimit({ currency: 'CNY' }), {
+      ...ctx,
+      currency: 'CNY',
+    });
     const out = frame(<BillingLimitInk vm={vm} />);
     // The currency should be rendered either as symbol or code; we don't pin exact symbol,
     // but we MUST NOT see USD-only $ when currency is CNY.

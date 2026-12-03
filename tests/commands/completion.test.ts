@@ -12,6 +12,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { runCommand } from '../helpers/run-command.js';
+import { spawnSync } from 'node:child_process';
 
 // ── Module mocks ────────────────────────────────────────────────────────
 
@@ -62,6 +63,64 @@ afterEach(() => {
 });
 
 // ── Tests ───────────────────────────────────────────────────────────────
+
+describe('billing filter and refund completions', () => {
+  it.each(['bash', 'zsh', 'fish'])('includes seat lifecycle status in %s', async (shell) => {
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      await runCommand(setupCompletion, ['completion', 'generate', '--shell', shell]);
+      const script = output.mock.calls.map(([value]) => String(value)).join('');
+      expect(script).toContain('active expired refunded all');
+      expect(script).toContain(shell === 'fish' ? '-l status' : '--status');
+    } finally {
+      output.mockRestore();
+    }
+  });
+  it.each(['bash', 'zsh', 'fish'])('advertises selector and refund values in %s', async (shell) => {
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    await runCommand(setupCompletion, ['completion', 'generate', '--shell', shell]);
+    const script = output.mock.calls.map(([value]) => String(value)).join('');
+    output.mockRestore();
+    expect(script).toContain('list-filter-values');
+    expect(script).toContain('service model api-key production-step fee-type');
+    expect(script).toContain('purchase renew upgrade refund');
+    if (shell === 'fish')
+      expect(script).toContain(
+        "-l list-filter-values -d 'List account filter values' -r -a 'service model api-key production-step fee-type'",
+      );
+    if (shell === 'zsh')
+      expect(script).toContain(
+        '--list-filter-values[List account filter values]:dimension:(service model api-key production-step fee-type)',
+      );
+  });
+  it.each([
+    {
+      flag: '--list-filter-values',
+      words: 'qwencloud billing payg-breakdown',
+      expected: ['service', 'model', 'api-key', 'production-step', 'fee-type'],
+    },
+    {
+      flag: '--type',
+      words: 'qwencloud subscription orders',
+      expected: ['purchase', 'renew', 'upgrade', 'refund'],
+    },
+  ])('executes Bash value completion for $flag', async ({ flag, words, expected }) => {
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    await runCommand(setupCompletion, ['completion', 'generate', '--shell', 'bash']);
+    const script = output.mock.calls.map(([value]) => String(value)).join('');
+    output.mockRestore();
+    const result = spawnSync(
+      'bash',
+      [
+        '-c',
+        `${script}\nCOMP_WORDS=(${words} ${flag} ''); COMP_CWORD=4; _qwencloud; printf '%s\\n' "\${COMPREPLY[@]}"`,
+      ],
+      { encoding: 'utf8' },
+    );
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim().split('\n')).toEqual(expected);
+  });
+});
 
 describe('completion install — shell detection', () => {
   it('detects zsh from $SHELL', async () => {
@@ -331,6 +390,222 @@ async function generateScript(shell: string): Promise<string> {
   }
 }
 
+describe('Generated shell completion with leading global options', () => {
+  it.each(['bash', 'zsh'])(
+    'executes %s completion while preserving the caller word state',
+    async (shell) => {
+      const script = await generateScript(shell);
+      const cases = [
+        {
+          words: [
+            'qwencloud',
+            '--format',
+            'json',
+            '-q',
+            'subscription',
+            'tokenplan',
+            'addons',
+            'list',
+            '--edition',
+            '',
+          ],
+          expected: ['individual', 'team'],
+        },
+        {
+          words: [
+            'qwencloud',
+            '--format=table',
+            '--quiet',
+            'billing',
+            'breakdown',
+            '--group-by',
+            '',
+          ],
+          expected: ['model', 'api-key'],
+        },
+        {
+          words: [
+            'qwencloud',
+            '-q',
+            'subscription',
+            'tokenplan',
+            'addons',
+            'list',
+            '--edition',
+            'individual',
+            '--status',
+            '',
+          ],
+          expected: ['active', 'all'],
+        },
+        ...(shell === 'bash'
+          ? [
+              {
+                words: [
+                  'qwencloud',
+                  '--format',
+                  '=',
+                  'json',
+                  '-q',
+                  'subscription',
+                  'tokenplan',
+                  'addons',
+                  'list',
+                  '--edition',
+                  '',
+                ],
+                expected: ['individual', 'team'],
+              },
+              {
+                words: [
+                  'qwencloud',
+                  'subscription',
+                  'tokenplan',
+                  'addons',
+                  'list',
+                  '--edition',
+                  '=',
+                  'team',
+                  '--status',
+                  '',
+                ],
+                expected: ['active', 'expired', 'refunded', 'all'],
+              },
+              {
+                words: [
+                  'qwencloud',
+                  'subscription',
+                  'tokenplan',
+                  'addons',
+                  'list',
+                  '--edition',
+                  '=',
+                  'individual',
+                  '--status',
+                  '',
+                ],
+                expected: ['active', 'all'],
+              },
+            ]
+          : []),
+      ];
+      for (const entry of cases) {
+        const array = entry.words.map((word) => `'${word}'`).join(' ');
+        const invocation =
+          shell === 'bash'
+            ? `COMP_WORDS=(${array})\nCOMP_CWORD=${entry.words.length - 1}\n_qwencloud\nprintf '%s\\n' "\${COMPREPLY[@]}"\nprintf 'STATE:%s:%s\\n' "$COMP_CWORD" "\${COMP_WORDS[*]}"`
+            : `words=(${array})\nCURRENT=${entry.words.length}\n_qwencloud\nprint -r -- "STATE:$CURRENT:\${(j: :)words}"`;
+        const preamble =
+          shell === 'zsh' ? 'compdef() { :; }\ncompadd() { print -l -- "$@"; }\n' : '';
+        const run = spawnSync(shell, shell === 'bash' ? ['--noprofile', '--norc'] : ['-f'], {
+          input: `${preamble}${script}\n${invocation}\n`,
+          encoding: 'utf8',
+          timeout: 5000,
+        });
+        expect(run.error).toBeUndefined();
+        expect(run.status).toBe(0);
+        expect(run.stderr).toBe('');
+        expect(run.stdout.trimEnd().split('\n')).toEqual([
+          ...entry.expected,
+          `STATE:${entry.words.length - (shell === 'bash' ? 1 : 0)}:${entry.words.join(' ')}`.trimEnd(),
+        ]);
+      }
+    },
+  );
+});
+
+describe('completion generate — payment methods', () => {
+  it.each(['bash', 'zsh'])('executes %s payment-method completions', async (shell) => {
+    const script = await generateScript(shell);
+    const prefixes = [[], ['--format', 'json', '-q'], ['--format=table', '--quiet']];
+    const cases = [
+      {
+        path: ['billing', ''],
+        // Supported commands first, so the deprecated pair is not what users reach for.
+        expected: [
+          'overview',
+          'total-due',
+          'payg-breakdown',
+          'limit',
+          'payment-method',
+          'breakdown',
+          'summary',
+        ],
+      },
+      {
+        path: ['billing', 'payment-method', ''],
+        expected: shell === 'bash' ? ['bind', 'list', '-h', '--help'] : ['bind', 'list'],
+      },
+      { path: ['billing', 'payment-method', 'bind', ''], expected: ['--format', '-h', '--help'] },
+      { path: ['billing', 'payment-method', 'list', ''], expected: ['--format', '-h', '--help'] },
+      { path: ['billing', 'payment-method', 'bind', '-'], expected: ['--format', '-h', '--help'] },
+      { path: ['billing', 'payment-method', 'list', '-'], expected: ['--format', '-h', '--help'] },
+      {
+        path: ['billing', 'payment-method', 'list', '--format', ''],
+        expected: ['table', 'json', 'text'],
+      },
+    ];
+    for (const prefix of prefixes) {
+      for (const entry of cases) {
+        const words = ['qwencloud', ...prefix, ...entry.path];
+        const array = words.map((word) => `'${word}'`).join(' ');
+        const invocation =
+          shell === 'bash'
+            ? `COMP_WORDS=(${array})\nCOMP_CWORD=${words.length - 1}\n_qwencloud\nprintf '%s\\n' "\${COMPREPLY[@]}"`
+            : `words=(${array})\nCURRENT=${words.length}\n_qwencloud`;
+        const preamble =
+          shell === 'bash'
+            ? ''
+            : `compdef() { :; }
+compadd() { print -l -- "$@"; }
+_describe() { local item; for item in "\${(@P)4}"; do print -r -- "\${item%%:*}"; done; }
+_arguments() {
+  if (( CURRENT != 2 || \${#words} != 2 )) || [[ "\${words[2]}" != '' && "\${words[2]}" != '-' ]]; then
+    print -u2 -- 'Invalid leaf option context'
+    return 1
+  fi
+  local opt
+  for opt in "$@"; do
+    if [[ "$opt" == --* ]]; then print -r -- "\${opt%%\\[*}"
+    elif [[ "$opt" == *'-h --help'* ]]; then print -l -- -h --help
+    fi
+  done
+}
+`;
+        const run = spawnSync(shell, shell === 'bash' ? ['--noprofile', '--norc'] : ['-f'], {
+          input: `${preamble}${script}\n${invocation}\n`,
+          encoding: 'utf8',
+          timeout: 5000,
+        });
+        expect(run.error).toBeUndefined();
+        expect(run.status).toBe(0);
+        expect(run.stderr).toBe('');
+        expect([...new Set(run.stdout.trim().split('\n'))]).toEqual(entry.expected);
+      }
+    }
+  });
+
+  it('scopes Fish payment-method children and options without leaking model list flags', async () => {
+    const script = await generateScript('fish');
+    const root =
+      '__fish_seen_subcommand_from billing; and not __fish_seen_subcommand_from limit summary overview total-due breakdown payg-breakdown payment-method';
+    const group =
+      '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from payment-method';
+    expect(script).toContain(`-n '${root}' -a payment-method`);
+    expect(script).toContain(
+      `-n '${group}; and not __fish_seen_subcommand_from bind list' -a bind`,
+    );
+    expect(script).toContain(
+      `-n '${group}; and not __fish_seen_subcommand_from bind list' -a list`,
+    );
+    expect(script).toContain(
+      `-n '${group}; and __fish_seen_subcommand_from bind list' -l format -r -a 'table json text'`,
+    );
+    expect(script).toContain(`-n '${group}' -s h -l help`);
+    expect(script).not.toContain("-n '__fish_seen_subcommand_from list'");
+  });
+});
+
 describe('completion generate — auth subcommand surface', () => {
   it('zsh script offers login/logout/status but never refresh', async () => {
     const script = await generateScript('zsh');
@@ -372,3 +647,52 @@ describe('completion — bare command shows help', () => {
   });
 });
 
+describe('completion generate — deprecated billing commands', () => {
+  it('zsh names the replacement and lists the deprecated pair last', async () => {
+    const script = await generateScript('zsh');
+    expect(script).toContain(
+      "subs=('overview:Billing overview' 'total-due:Total amount due' 'payg-breakdown:PAYG billing items' 'limit:View billing limit' 'payment-method:Manage payment methods' 'breakdown:Cost breakdown (deprecated; use payg-breakdown)' 'summary:Billing summary (deprecated; use overview)')",
+    );
+  });
+
+  it('bash lists the supported billing commands before the deprecated pair', async () => {
+    const script = await generateScript('bash');
+    expect(script).toContain(
+      'compgen -W "overview total-due payg-breakdown limit payment-method breakdown summary"',
+    );
+  });
+
+  it('fish names the replacement in the subcommand description', async () => {
+    const script = await generateScript('fish');
+    expect(script).toContain("-a breakdown -d 'breakdown (deprecated; use payg-breakdown)'");
+    expect(script).toContain("-a summary -d 'summary (deprecated; use overview)'");
+  });
+
+  it('leaves the supported billing descriptions unmarked', async () => {
+    const zsh = await generateScript('zsh');
+    expect(zsh).toContain("'overview:Billing overview'");
+    expect(zsh).toContain("'total-due:Total amount due'");
+    expect(zsh).toContain("'payg-breakdown:PAYG billing items'");
+
+    const fish = await generateScript('fish');
+    expect(fish).toContain("-a overview -d 'overview'");
+    expect(fish).toContain("-a total-due -d 'total-due'");
+    expect(fish).toContain("-a payg-breakdown -d 'payg-breakdown'");
+  });
+});
+
+it('Bash completion preserves caller arrays while completing a nonempty refund prefix', async () => {
+  const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+  await runCommand(setupCompletion, ['completion', 'generate', '--shell', 'bash']);
+  const script = output.mock.calls.map(([value]) => String(value)).join('');
+  output.mockRestore();
+  const run = spawnSync('/bin/bash', ['--noprofile', '--norc'], {
+    input: `${script}\nprobe() { local -a COMP_WORDS=(qwencloud --format text subscription orders --type r); local COMP_CWORD=6; local before=$(declare -p COMP_WORDS); _qwencloud; [[ "$(declare -p COMP_WORDS)" == "$before" && "$COMP_CWORD" == 6 ]] || exit 9; printf '%s\\n' "\${COMPREPLY[@]}"; }; probe\n`,
+    encoding: 'utf8',
+    timeout: 5000,
+  });
+  expect(run.error).toBeUndefined();
+  expect(run.status).toBe(0);
+  expect(run.stderr).toBe('');
+  expect(run.stdout.trimEnd().split('\n')).toEqual(['renew', 'refund']);
+});

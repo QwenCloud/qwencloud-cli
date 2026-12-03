@@ -74,9 +74,8 @@ vi.mock('../../../src/ui/render.js', () => ({
   }),
 }));
 
-const { supportCreateAction, registerSupportCreateCommand } = await import(
-  '../../../src/commands/support/create.js'
-);
+const { supportCreateAction, registerSupportCreateCommand } =
+  await import('../../../src/commands/support/create.js');
 
 const getClient = async () => holder.client as unknown;
 
@@ -130,7 +129,9 @@ describe('support create — full happy path', () => {
   it('walks Stage 1 → 2 → 3 and creates the ticket', async () => {
     setTTY(true, true);
 
-    const createTicketSpy = vi.fn(async () => ({ vid: 'TICKET-130000999' }));
+    const createTicketSpy = vi.fn<SupportService['createTicket']>(async () => ({
+      vid: 'TICKET-130000999',
+    }));
     const suggestSpy = vi.fn(async () => []);
     holder.client = makeMockApiClient({
       supportService: {
@@ -161,7 +162,9 @@ describe('support create — Stage 1 cancellation', () => {
   it('does not invoke createTicket when category picker is cancelled', async () => {
     setTTY(true, true);
 
-    const createTicketSpy = vi.fn(async () => ({ vid: 'should-not-be-called' }));
+    const createTicketSpy = vi.fn<SupportService['createTicket']>(async () => ({
+      vid: 'should-not-be-called',
+    }));
     holder.client = makeMockApiClient({
       supportService: {
         getCategoryTree: async () => SAMPLE_TREE,
@@ -187,7 +190,9 @@ describe('support create — Stage 3 cancellation', () => {
   it('does not invoke createTicket when user declines the summary confirmation', async () => {
     setTTY(true, true);
 
-    const createTicketSpy = vi.fn(async () => ({ vid: 'should-not-be-called' }));
+    const createTicketSpy = vi.fn<SupportService['createTicket']>(async () => ({
+      vid: 'should-not-be-called',
+    }));
     holder.client = makeMockApiClient({
       supportService: {
         getCategoryTree: async () => SAMPLE_TREE,
@@ -215,7 +220,9 @@ describe('support create — AI suggestion resilience', () => {
   it('continues to summary stage even when suggestCategory throws', async () => {
     setTTY(true, true);
 
-    const createTicketSpy = vi.fn(async () => ({ vid: 'TICKET-130000111' }));
+    const createTicketSpy = vi.fn<SupportService['createTicket']>(async () => ({
+      vid: 'TICKET-130000111',
+    }));
     holder.client = makeMockApiClient({
       supportService: {
         getCategoryTree: async () => SAMPLE_TREE,
@@ -245,7 +252,9 @@ describe('support create — non-TTY guard', () => {
   it('rejects with INVALID_ARGUMENT when stdin is not a TTY and no flags', async () => {
     setTTY(false, true);
 
-    const createTicketSpy = vi.fn(async () => ({ vid: 'should-not-be-called' }));
+    const createTicketSpy = vi.fn<SupportService['createTicket']>(async () => ({
+      vid: 'should-not-be-called',
+    }));
     holder.client = makeMockApiClient({
       supportService: {
         getCategoryTree: async () => SAMPLE_TREE,
@@ -318,7 +327,9 @@ describe('support create --list-categories', () => {
   it('takes priority over --category-id and --description', async () => {
     setTTY(true, true);
 
-    const createTicketSpy = vi.fn(async () => ({ vid: 'should-not-be-called' }));
+    const createTicketSpy = vi.fn<SupportService['createTicket']>(async () => ({
+      vid: 'should-not-be-called',
+    }));
     holder.client = makeMockApiClient({
       supportService: {
         getCategoryTree: async () => SAMPLE_TREE,
@@ -373,7 +384,9 @@ describe('support create --category-id + --description', () => {
   it('creates ticket non-interactively with both flags', async () => {
     setTTY(false, false);
 
-    const createTicketSpy = vi.fn(async () => ({ vid: 'TICKET-130000555' }));
+    const createTicketSpy = vi.fn<SupportService['createTicket']>(async () => ({
+      vid: 'TICKET-130000555',
+    }));
     holder.client = makeMockApiClient({
       supportService: {
         getCategoryTree: async () => SAMPLE_TREE,
@@ -408,7 +421,9 @@ describe('support create --category-id + --description', () => {
     setTTY(false, false);
 
     const longDesc = 'x'.repeat(2500);
-    const createTicketSpy = vi.fn<SupportService['createTicket']>(async () => ({ vid: 'TICKET-130000666' }));
+    const createTicketSpy = vi.fn<SupportService['createTicket']>(async () => ({
+      vid: 'TICKET-130000666',
+    }));
     holder.client = makeMockApiClient({
       supportService: {
         getCategoryTree: async () => SAMPLE_TREE,
@@ -437,7 +452,9 @@ describe('support create --category-id + --description', () => {
   it('rejects when only --category-id is provided (non-TTY)', async () => {
     setTTY(false, false);
 
-    const createTicketSpy = vi.fn(async () => ({ vid: 'should-not-be-called' }));
+    const createTicketSpy = vi.fn<SupportService['createTicket']>(async () => ({
+      vid: 'should-not-be-called',
+    }));
     holder.client = makeMockApiClient({
       supportService: {
         createTicket: createTicketSpy,
@@ -462,7 +479,9 @@ describe('support create --category-id + --description', () => {
   it('rejects when only --description is provided (non-TTY)', async () => {
     setTTY(false, false);
 
-    const createTicketSpy = vi.fn(async () => ({ vid: 'should-not-be-called' }));
+    const createTicketSpy = vi.fn<SupportService['createTicket']>(async () => ({
+      vid: 'should-not-be-called',
+    }));
     holder.client = makeMockApiClient({
       supportService: {
         createTicket: createTicketSpy,
@@ -487,7 +506,9 @@ describe('support create --category-id + --description', () => {
   it('does not require TTY when both flags are provided', async () => {
     setTTY(false, false);
 
-    const createTicketSpy = vi.fn(async () => ({ vid: 'TICKET-130000777' }));
+    const createTicketSpy = vi.fn<SupportService['createTicket']>(async () => ({
+      vid: 'TICKET-130000777',
+    }));
     holder.client = makeMockApiClient({
       supportService: {
         getCategoryTree: async () => SAMPLE_TREE,
@@ -515,7 +536,9 @@ describe('support create --category-id + --description', () => {
   it('rejects with INVALID_ARGUMENT when category-id is not in the tree', async () => {
     setTTY(false, false);
 
-    const createTicketSpy = vi.fn(async () => ({ vid: 'should-not-be-called' }));
+    const createTicketSpy = vi.fn<SupportService['createTicket']>(async () => ({
+      vid: 'should-not-be-called',
+    }));
     holder.client = makeMockApiClient({
       supportService: {
         getCategoryTree: async () => SAMPLE_TREE,
@@ -544,10 +567,14 @@ describe('support create --category-id + --description', () => {
   it('rejects when getCategoryTree fails in non-interactive mode', async () => {
     setTTY(false, false);
 
-    const createTicketSpy = vi.fn(async () => ({ vid: 'should-not-be-called' }));
+    const createTicketSpy = vi.fn<SupportService['createTicket']>(async () => ({
+      vid: 'should-not-be-called',
+    }));
     holder.client = makeMockApiClient({
       supportService: {
-        getCategoryTree: async () => { throw new Error('Network error'); },
+        getCategoryTree: async () => {
+          throw new Error('Network error');
+        },
         createTicket: createTicketSpy,
       },
     } as unknown as Partial<ApiClient>);

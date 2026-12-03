@@ -196,9 +196,6 @@ function classifyFsError(error: Error, msg: string): CliError | undefined {
 }
 
 /**
- * Classify by HTTP status code.
- */
-/**
  * Derive the detail message for HTTP status classification.
  * Uses the original error's full message (which includes URL + response body)
  * rather than reconstructing from just the status line.

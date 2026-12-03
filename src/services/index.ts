@@ -57,6 +57,7 @@ import { WorkspaceService } from './workspace-service.js';
 import { SubscriptionService, type SubscriptionAdapter } from './subscription-service.js';
 import { SubscriptionTokenPlanService } from './subscription-tokenplan-service.js';
 import { TokenPlanListService } from './tokenplan-list-service.js';
+import { TokenPlanAddonsService } from './tokenplan-addons-service.js';
 import { SupportService } from './support-service.js';
 
 import type { CachedFetcher } from '../types/cache.js';
@@ -84,6 +85,7 @@ export interface ServiceContainer {
   subscriptionService: SubscriptionService;
   subscriptionTokenPlanService: SubscriptionTokenPlanService;
   tokenPlanListService: TokenPlanListService;
+  tokenPlanAddonsService: TokenPlanAddonsService;
   supportService: SupportService;
 }
 
@@ -187,6 +189,7 @@ export function createServices(options: CreateServicesOptions = {}): ServiceCont
   );
   const subscriptionTokenPlanService = new SubscriptionTokenPlanService(apiClient);
   const tokenPlanListService = new TokenPlanListService(apiClient);
+  const tokenPlanAddonsService = new TokenPlanAddonsService(apiClient);
   const supportService = new SupportService(apiClient);
 
   return {
@@ -205,6 +208,7 @@ export function createServices(options: CreateServicesOptions = {}): ServiceCont
     subscriptionService,
     subscriptionTokenPlanService,
     tokenPlanListService,
+    tokenPlanAddonsService,
     supportService,
   };
 }

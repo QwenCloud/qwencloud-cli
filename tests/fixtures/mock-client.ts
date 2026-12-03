@@ -1,9 +1,12 @@
-import type { ApiClient, ListModelsOptions, UsageSummaryOptions, UsageBreakdownOptions } from '../../src/api/client.js';
+import type {
+  ApiClient,
+  ListModelsOptions,
+  UsageSummaryOptions,
+  UsageBreakdownOptions,
+} from '../../src/api/client.js';
 import type { ModelsListResponse, ModelDetail, Model } from '../../src/types/model.js';
 import type { UsageSummaryResponse, UsageBreakdownResponse } from '../../src/types/usage.js';
-import type {
-  AuthStatus,
-} from '../../src/types/auth.js';
+import type { AuthStatus } from '../../src/types/auth.js';
 import { mockModels as mockModelsRaw } from './mock-data/models.js';
 import {
   mockUsageSummary as mockUsageSummaryRaw,
@@ -19,22 +22,39 @@ const mockBreakdownMonthly = mockBreakdownMonthlyRaw as any;
 const mockBreakdownQuarterly = mockBreakdownQuarterlyRaw as any;
 const mockBreakdownCodingPlan = mockBreakdownCodingPlanRaw as any;
 import { mockAuthStatus } from './mock-data/auth.js';
+import { makeMockApiClient } from '../helpers/api-client.js';
 
 /** Mock API client for development and testing. */
-export class MockApiClient implements Pick<
-  ApiClient,
-  | 'listModels'
-  | 'getModel'
-  | 'getModels'
-  | 'fetchQuotasForModels'
-  | 'searchModels'
-  | 'getUsageSummary'
-  | 'getUsageBreakdown'
-  | 'getAuthStatus'
-  | 'revokeSession'
-  | 'ping'
-  | 'checkVersion'
-> {
+export class MockApiClient implements ApiClient {
+  private readonly fallback = makeMockApiClient();
+  workspaceService = this.fallback.workspaceService;
+  billingService = this.fallback.billingService;
+  subscriptionService = this.fallback.subscriptionService;
+  subscriptionTokenPlanService = this.fallback.subscriptionTokenPlanService;
+  tokenPlanListService = this.fallback.tokenPlanListService;
+  tokenPlanAddonsService = this.fallback.tokenPlanAddonsService;
+  docsService = this.fallback.docsService;
+  supportService = this.fallback.supportService;
+  getUsageLogs = this.fallback.getUsageLogs;
+  searchDocs = this.fallback.searchDocs;
+  fetchDocContent = this.fallback.fetchDocContent;
+  loadDocsIndex = this.fallback.loadDocsIndex;
+  resolveDocPath = this.fallback.resolveDocPath;
+  loginInit = this.fallback.loginInit;
+  loginPoll = this.fallback.loginPoll;
+  listWorkspaces = this.fallback.listWorkspaces;
+  getWorkspaceLimit = this.fallback.getWorkspaceLimit;
+  getUsageLimit = this.fallback.getUsageLimit;
+  getConsumeBreakdown = this.fallback.getConsumeBreakdown;
+  getConsumeBreakdownByPeriods = this.fallback.getConsumeBreakdownByPeriods;
+  getSettleBillSummary = this.fallback.getSettleBillSummary;
+  getPaymentMethods = this.fallback.getPaymentMethods;
+  getBillingOverview = this.fallback.getBillingOverview;
+  getBillingTotalDue = this.fallback.getBillingTotalDue;
+  getBillingPaygBreakdown = this.fallback.getBillingPaygBreakdown;
+  getSubscriptionStatus = this.fallback.getSubscriptionStatus;
+  listSubscriptionOrders = this.fallback.listSubscriptionOrders;
+
   async listModels(options?: ListModelsOptions): Promise<ModelsListResponse> {
     let models = mockModels.map(toListModel);
 
@@ -62,7 +82,7 @@ export class MockApiClient implements Pick<
   }
 
   async getModels(ids: string[]): Promise<(ModelDetail | null)[]> {
-    return ids.map(id => {
+    return ids.map((id) => {
       const model = mockModels.find((m) => m.id === id);
       return model ?? null;
     });

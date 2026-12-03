@@ -3,6 +3,7 @@ import type { ClientFactory } from '../../../api/client.js';
 import { subscriptionTokenPlanListAction } from './list.js';
 import { subscriptionTokenPlanStatusAction } from './status.js';
 import { subscriptionTokenPlanSeatsAction } from './seats.js';
+import { subscriptionTokenPlanAddonsListAction } from './addons/list.js';
 import { addExamples } from '../../../utils/commander-helpers.js';
 import { formatCmd } from '../../../utils/runtime-mode.js';
 import { wrapText } from '../../../ui/textWrap.js';
@@ -85,6 +86,25 @@ export function registerSubscriptionTokenPlanCommands(
 
   const seats = tokenplan.command('seats').description('List Token Plan seat instances');
   seats.action(subscriptionTokenPlanSeatsAction(seats, getClient));
+  const addons = tokenplan.command('addons').description('Query Token Plan add-ons');
+  const addonsList = addons
+    .command('list')
+    .description('List add-ons for one Token Plan edition')
+    .option('--edition <edition>', 'Subscription edition (required)')
+    .option('--addon-id <id>', 'Filter by an exact full or short add-on ID')
+    .option(
+      '--status <state>',
+      'Filter by add-on status (team default: active). Individual accepts active or all; both show active add-ons.',
+    )
+    .option('--page <n>', 'Display page (default: 1)')
+    .option('--page-size <n>', 'Rows per page, 1-100 (default: 10)')
+    .option('--format <fmt>', 'Output format (default: auto)');
+  addExamples(addonsList, [
+    formatCmd('subscription tokenplan addons list --edition individual'),
+    formatCmd('subscription tokenplan addons list --edition team --status active --format json'),
+  ]);
+  addonsList.action(subscriptionTokenPlanAddonsListAction(addonsList, getClient));
+  addons.action(() => addons.outputHelp());
   tokenplan.action(() => {
     tokenplan.outputHelp();
     process.stdout.write('\n');

@@ -46,8 +46,18 @@ function makeApiModelItem(overrides: Partial<ApiModelItem> = {}): ApiModelItem {
     },
     Capabilities: ['Multimodal'],
     Prices: [
-      { Type: 'text_input_token', PriceUnit: 'Per 1M tokens', Price: '0.30', PriceName: 'Input: Text' },
-      { Type: 'text_output_token', PriceUnit: 'Per 1M tokens', Price: '1.20', PriceName: 'Output: Text' },
+      {
+        Type: 'text_input_token',
+        PriceUnit: 'Per 1M tokens',
+        Price: '0.30',
+        PriceName: 'Input: Text',
+      },
+      {
+        Type: 'text_output_token',
+        PriceUnit: 'Per 1M tokens',
+        Price: '1.20',
+        PriceName: 'Output: Text',
+      },
     ],
     ModelInfo: { ContextWindow: 128000, MaxInputTokens: 128000, MaxOutputTokens: 8192 },
     ContextWindow: 128000,
@@ -64,12 +74,26 @@ function makeApiModelItem(overrides: Partial<ApiModelItem> = {}): ApiModelItem {
       },
     },
     Supports: {
-      Sft: false, App: true, Dpo: false, WorkflowText: true,
-      CheckpointImport: false, WorkflowMultimodal: false, Cpt: false,
-      Inference: true, Workflow: true, Deploy: false,
-      SelfServiceLimitIncrease: true, Experience: true, SellingByQpm: false,
-      AppV1: true, ExperienceUpcoming: false, AppV2: true,
-      DisplayQpmLimit: true, Tokenizer: true, Eval: true, FineTune: false,
+      Sft: false,
+      App: true,
+      Dpo: false,
+      WorkflowText: true,
+      CheckpointImport: false,
+      WorkflowMultimodal: false,
+      Cpt: false,
+      Inference: true,
+      Workflow: true,
+      Deploy: false,
+      SelfServiceLimitIncrease: true,
+      Experience: true,
+      SellingByQpm: false,
+      AppV1: true,
+      ExperienceUpcoming: false,
+      AppV2: true,
+      DisplayQpmLimit: true,
+      Tokenizer: true,
+      Eval: true,
+      FineTune: false,
     },
     Permissions: { Inference: true },
     Features: ['cache', 'model-experience'],
@@ -115,12 +139,16 @@ describe('ModelAdapter — model list transformation', () => {
 
   it('maps InferenceMetadata modalities to lowercase input/output arrays', async () => {
     const { transformModelList } = await import('../../../src/api/adapters/model-adapter.js');
-    const groups = [makeApiModelGroup([{
-      InferenceMetadata: {
-        RequestModality: ['Text', 'Image', 'Audio'],
-        ResponseModality: ['Text', 'Audio'],
-      },
-    }])];
+    const groups = [
+      makeApiModelGroup([
+        {
+          InferenceMetadata: {
+            RequestModality: ['Text', 'Image', 'Audio'],
+            ResponseModality: ['Text', 'Audio'],
+          },
+        },
+      ]),
+    ];
     const result = transformModelList(groups);
     const modality = result.models[0]?.modality;
     expect(modality?.input).toContain('text');
@@ -132,10 +160,15 @@ describe('ModelAdapter — model list transformation', () => {
 
   it('determines can_try from Supports.Experience', async () => {
     const { transformModelList } = await import('../../../src/api/adapters/model-adapter.js');
-    const groups = [makeApiModelGroup([
-      { Model: 'model-tryable', Supports: { ...makeApiModelItem().Supports, Experience: true } },
-      { Model: 'model-not-tryable', Supports: { ...makeApiModelItem().Supports, Experience: false } },
-    ])];
+    const groups = [
+      makeApiModelGroup([
+        { Model: 'model-tryable', Supports: { ...makeApiModelItem().Supports, Experience: true } },
+        {
+          Model: 'model-not-tryable',
+          Supports: { ...makeApiModelItem().Supports, Experience: false },
+        },
+      ]),
+    ];
     const result = transformModelList(groups);
     expect(result.models.find((m) => m.id === 'model-tryable')?.can_try).toBe(true);
     expect(result.models.find((m) => m.id === 'model-not-tryable')?.can_try).toBe(false);
@@ -239,7 +272,12 @@ describe('ModelAdapter — model detail transformation', () => {
     const raw = makeApiModelItem({
       Prices: [
         { Type: 'text_input_token', PriceUnit: 'Per 1M tokens', Price: '0.50', PriceName: 'Input' },
-        { Type: 'text_output_token', PriceUnit: 'Per 1M tokens', Price: '2.00', PriceName: 'Output' },
+        {
+          Type: 'text_output_token',
+          PriceUnit: 'Per 1M tokens',
+          Price: '2.00',
+          PriceName: 'Output',
+        },
       ],
     });
     const result = transformModelDetail(raw);

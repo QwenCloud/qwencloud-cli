@@ -261,12 +261,18 @@ function teamDetails(
         DecimalAmount.parse('0'),
       )
       .toCanonicalString();
-  } else if (diagnostics.length === 0) {
+  } else if (
+    diagnostics.length === 0 &&
+    (summaries.length === 0 ||
+      summaries.some(
+        (summary) => summary.totalCredits === null || summary.remainingCredits === null,
+      ))
+  ) {
     diagnostics.push(
       diagnostic(
         'GetSeatSubscriptionSummary',
         'INCOMPLETE_CREDIT_SUMMARY',
-        'Team credit totals are unavailable because the quota snapshots are incomplete or use different refresh windows.',
+        'Team credit totals are unavailable because the quota snapshots are incomplete.',
       ),
     );
   }

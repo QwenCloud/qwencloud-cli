@@ -103,12 +103,29 @@ describe('UsageService', () => {
 
   describe('getUsageSummary', () => {
     const mockFreeTier: FreeTierUsage[] = [
-      { model_id: 'qwen-plus', quota: { remaining: 900000, total: 1000000, unit: 'tokens', used_pct: 10, status: 'valid', resetDate: '2026-06-01T00:00:00Z' } },
+      {
+        model_id: 'qwen-plus',
+        quota: {
+          remaining: 900000,
+          total: 1000000,
+          unit: 'tokens',
+          used_pct: 10,
+          status: 'valid',
+          resetDate: '2026-06-01T00:00:00Z',
+        },
+      },
     ];
     const mockCodingPlan: CodingPlan = { subscribed: false };
     const mockTokenPlan: TokenPlan = { subscribed: false };
     const mockPayg: PayAsYouGo = {
-      models: [{ model_id: 'qwen-plus', usage: { tokens_in: 1000, tokens_out: 500 }, cost: 0.05, currency: 'USD' }],
+      models: [
+        {
+          model_id: 'qwen-plus',
+          usage: { tokens_in: 1000, tokens_out: 500 },
+          cost: 0.05,
+          currency: 'USD',
+        },
+      ],
       total: { cost: 0.05, currency: 'USD' },
     };
 
@@ -131,21 +148,30 @@ describe('UsageService', () => {
       freetierService.fetchFreeTierUsageList.mockResolvedValue([]);
       codingplanService.fetchCodingPlan.mockResolvedValue({ subscribed: false });
       tokenplanService.fetchTokenPlan.mockResolvedValue({ subscribed: false });
-      billingService.getPaygSummary.mockResolvedValue({ models: [], total: { cost: 0, currency: 'USD' } });
+      billingService.getPaygSummary.mockResolvedValue({
+        models: [],
+        total: { cost: 0, currency: 'USD' },
+      });
 
       await service.getUsageSummary({ from: '2026-05-01', to: '2026-05-31' });
 
       expect(freetierService.fetchFreeTierUsageList).toHaveBeenCalledTimes(1);
       expect(codingplanService.fetchCodingPlan).toHaveBeenCalledTimes(1);
       expect(tokenplanService.fetchTokenPlan).toHaveBeenCalledTimes(1);
-      expect(billingService.getPaygSummary).toHaveBeenCalledWith({ from: '2026-05-01', to: '2026-05-31' });
+      expect(billingService.getPaygSummary).toHaveBeenCalledWith({
+        from: '2026-05-01',
+        to: '2026-05-31',
+      });
     });
 
     it('returns empty data when all sub-services return empty', async () => {
       freetierService.fetchFreeTierUsageList.mockResolvedValue([]);
       codingplanService.fetchCodingPlan.mockResolvedValue({ subscribed: false });
       tokenplanService.fetchTokenPlan.mockResolvedValue({ subscribed: false });
-      billingService.getPaygSummary.mockResolvedValue({ models: [], total: { cost: 0, currency: 'USD' } });
+      billingService.getPaygSummary.mockResolvedValue({
+        models: [],
+        total: { cost: 0, currency: 'USD' },
+      });
 
       const result = await service.getUsageSummary({ from: '2026-05-01', to: '2026-05-31' });
 
@@ -158,7 +184,10 @@ describe('UsageService', () => {
       freetierService.fetchFreeTierUsageList.mockRejectedValue(new Error('freetier failure'));
       codingplanService.fetchCodingPlan.mockResolvedValue({ subscribed: false });
       tokenplanService.fetchTokenPlan.mockResolvedValue({ subscribed: false });
-      billingService.getPaygSummary.mockResolvedValue({ models: [], total: { cost: 0, currency: 'USD' } });
+      billingService.getPaygSummary.mockResolvedValue({
+        models: [],
+        total: { cost: 0, currency: 'USD' },
+      });
 
       await expect(service.getUsageSummary()).rejects.toThrow('freetier failure');
     });
@@ -167,7 +196,10 @@ describe('UsageService', () => {
       freetierService.fetchFreeTierUsageList.mockResolvedValue([]);
       codingplanService.fetchCodingPlan.mockResolvedValue({ subscribed: false });
       tokenplanService.fetchTokenPlan.mockResolvedValue({ subscribed: false });
-      billingService.getPaygSummary.mockResolvedValue({ models: [], total: { cost: 0, currency: 'USD' } });
+      billingService.getPaygSummary.mockResolvedValue({
+        models: [],
+        total: { cost: 0, currency: 'USD' },
+      });
 
       const result = await service.getUsageSummary();
 
@@ -188,7 +220,9 @@ describe('UsageService', () => {
         model_id: 'qwen-plus',
         period: { from: '2026-05-01', to: '2026-05-31' },
         granularity: 'day' as const,
-        rows: [{ period: '2026-05-01', tokens_in: 100, tokens_out: 50, cost: 0.001, currency: 'USD' }],
+        rows: [
+          { period: '2026-05-01', tokens_in: 100, tokens_out: 50, cost: 0.001, currency: 'USD' },
+        ],
         total: { tokens_in: 100, tokens_out: 50, cost: 0.001, currency: 'USD' },
       };
       billingService.getPaygBreakdown.mockResolvedValue(breakdownResponse);
@@ -266,20 +300,22 @@ describe('UsageService', () => {
       apiClient.callEnvelopeApi.mockResolvedValue({
         totalCount: 1,
         maxResults: 20,
-        list: [{
-          originLog: {
-            request_id: 'req-123',
-            model: 'qwen-plus',
-            start_unix_timestamp: String(ms),
-            start_time: '2026-05-20 14:30:00.123',
-            status_code: '200',
-            duration: '150',
+        list: [
+          {
+            originLog: {
+              request_id: 'req-123',
+              model: 'qwen-plus',
+              start_unix_timestamp: String(ms),
+              start_time: '2026-05-20 14:30:00.123',
+              status_code: '200',
+              duration: '150',
+            },
+            formattedUsages: [
+              { key: 'input_tokens', unit: 'tokens', value: 100 },
+              { key: 'output_tokens', unit: 'tokens', value: 50 },
+            ],
           },
-          formattedUsages: [
-            { key: 'input_tokens', unit: 'tokens', value: 100 },
-            { key: 'output_tokens', unit: 'tokens', value: 50 },
-          ],
-        }],
+        ],
       });
 
       const result = await service.getUsageLogs({ from: '2026-05-20', to: '2026-05-21' });
@@ -293,9 +329,7 @@ describe('UsageService', () => {
         /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/,
       );
       // Round-trips to the original epoch (timezone-agnostic).
-      expect(new Date(result.items[0].createdAt).getTime()).toBe(
-        Math.floor(ms / 1000) * 1000,
-      );
+      expect(new Date(result.items[0].createdAt).getTime()).toBe(Math.floor(ms / 1000) * 1000);
       expect(result.items[0].statusCode).toBe(200);
       expect(result.items[0].durationMs).toBe(150);
       expect(result.items[0].usages).toHaveLength(2);
@@ -307,16 +341,18 @@ describe('UsageService', () => {
       apiClient.callEnvelopeApi.mockResolvedValue({
         totalCount: 1,
         maxResults: 20,
-        list: [{
-          originLog: {
-            request_id: 'req-legacy',
-            model: 'qwen-plus',
-            start_time: '2026-05-20 14:30:00.123',
-            status_code: '200',
-            duration: '150',
+        list: [
+          {
+            originLog: {
+              request_id: 'req-legacy',
+              model: 'qwen-plus',
+              start_time: '2026-05-20 14:30:00.123',
+              status_code: '200',
+              duration: '150',
+            },
+            formattedUsages: [],
           },
-          formattedUsages: [],
-        }],
+        ],
       });
 
       const result = await service.getUsageLogs({ from: '2026-05-20', to: '2026-05-21' });
@@ -336,11 +372,18 @@ describe('UsageService', () => {
     it('clamps page and pageSize to valid ranges', async () => {
       apiClient.callEnvelopeApi.mockResolvedValue({ totalCount: 0, maxResults: 20, list: [] });
 
-      const result = await service.getUsageLogs({ from: '2026-05-01', to: '2026-05-31', page: -1, pageSize: 999 });
+      const result = await service.getUsageLogs({
+        from: '2026-05-01',
+        to: '2026-05-31',
+        page: -1,
+        pageSize: 999,
+      });
 
       expect(result.page).toBe(1);
       expect(result.pageSize).toBe(20);
-      const callArgs = apiClient.callEnvelopeApi.mock.calls[0][0] as { data: Record<string, unknown> };
+      const callArgs = apiClient.callEnvelopeApi.mock.calls[0][0] as {
+        data: Record<string, unknown>;
+      };
       expect(callArgs.data.maxResults).toBe(50);
       expect(callArgs.data.skip).toBe(0);
     });
@@ -355,7 +398,9 @@ describe('UsageService', () => {
         models: ['qwen-plus'],
       });
 
-      const callArgs = apiClient.callEnvelopeApi.mock.calls[0][0] as { data: Record<string, unknown> };
+      const callArgs = apiClient.callEnvelopeApi.mock.calls[0][0] as {
+        data: Record<string, unknown>;
+      };
       expect(callArgs.data.modelRequestId).toBe('req-abc');
       expect(callArgs.data.models).toEqual(['qwen-plus']);
     });
@@ -370,7 +415,9 @@ describe('UsageService', () => {
         statusCodeTypes: ['SUCCESS', 'CLIENT_ERROR'],
       });
 
-      const callArgs = apiClient.callEnvelopeApi.mock.calls[0][0] as { data: Record<string, unknown> };
+      const callArgs = apiClient.callEnvelopeApi.mock.calls[0][0] as {
+        data: Record<string, unknown>;
+      };
       expect(callArgs.data.models).toEqual(['qwen-plus', 'qwen-max']);
       expect(callArgs.data.statusCodeTypes).toEqual(['SUCCESS', 'CLIENT_ERROR']);
     });
@@ -379,14 +426,22 @@ describe('UsageService', () => {
       apiClient.callEnvelopeApi.mockResolvedValue({
         totalCount: 1,
         maxResults: 20,
-        list: [{
-          originLog: { request_id: 'req-1', model: 'qwen-plus', start_time: '2026-05-20 10:00:00', status_code: '200', duration: '100' },
-          formattedUsages: [
-            { key: 'input_tokens', unit: 'tokens', value: 100 },
-            { key: 'output_tokens', unit: 'tokens', value: 0 },
-            { key: 'total_tokens', unit: 'tokens', value: -5 },
-          ],
-        }],
+        list: [
+          {
+            originLog: {
+              request_id: 'req-1',
+              model: 'qwen-plus',
+              start_time: '2026-05-20 10:00:00',
+              status_code: '200',
+              duration: '100',
+            },
+            formattedUsages: [
+              { key: 'input_tokens', unit: 'tokens', value: 100 },
+              { key: 'output_tokens', unit: 'tokens', value: 0 },
+              { key: 'total_tokens', unit: 'tokens', value: -5 },
+            ],
+          },
+        ],
       });
 
       const result = await service.getUsageLogs({ from: '2026-05-20', to: '2026-05-21' });
@@ -399,13 +454,21 @@ describe('UsageService', () => {
       apiClient.callEnvelopeApi.mockResolvedValue({
         totalCount: 1,
         maxResults: 20,
-        list: [{
-          originLog: { request_id: 'req-1', model: 'm', start_time: '2026-05-20 10:00:00', status_code: '200', duration: '50' },
-          formattedUsages: [
-            { key: 'total_tokens', unit: 'tokens', value: 200 },
-            { key: 'image_count', unit: 'images', value: 3 },
-          ],
-        }],
+        list: [
+          {
+            originLog: {
+              request_id: 'req-1',
+              model: 'm',
+              start_time: '2026-05-20 10:00:00',
+              status_code: '200',
+              duration: '50',
+            },
+            formattedUsages: [
+              { key: 'total_tokens', unit: 'tokens', value: 200 },
+              { key: 'image_count', unit: 'images', value: 3 },
+            ],
+          },
+        ],
       });
 
       const result = await service.getUsageLogs({ from: '2026-05-20', to: '2026-05-21' });
@@ -429,15 +492,11 @@ describe('UsageService', () => {
 
   describe('splitIntoMonths', () => {
     it('returns a single slice when both dates are in the same month', () => {
-      expect(splitIntoMonths('2026-05-01', '2026-05-31')).toEqual([
-        ['2026-05-01', '2026-05-31'],
-      ]);
+      expect(splitIntoMonths('2026-05-01', '2026-05-31')).toEqual([['2026-05-01', '2026-05-31']]);
     });
 
     it('returns a single slice for a partial month', () => {
-      expect(splitIntoMonths('2026-05-10', '2026-05-20')).toEqual([
-        ['2026-05-10', '2026-05-20'],
-      ]);
+      expect(splitIntoMonths('2026-05-10', '2026-05-20')).toEqual([['2026-05-10', '2026-05-20']]);
     });
 
     it('splits a range spanning two months', () => {
@@ -471,9 +530,7 @@ describe('UsageService', () => {
     });
 
     it('handles a single-day range', () => {
-      expect(splitIntoMonths('2026-05-15', '2026-05-15')).toEqual([
-        ['2026-05-15', '2026-05-15'],
-      ]);
+      expect(splitIntoMonths('2026-05-15', '2026-05-15')).toEqual([['2026-05-15', '2026-05-15']]);
     });
   });
 });

@@ -52,9 +52,8 @@ vi.mock('../../../../src/ui/render.js', () => ({
   renderWithInkSync: vi.fn(),
 }));
 
-const { billingPaymentMethodBindAction } = await import(
-  '../../../../src/commands/billing/payment-method/bind.js'
-);
+const { billingPaymentMethodBindAction } =
+  await import('../../../../src/commands/billing/payment-method/bind.js');
 const { createClient } = await import('../../../../src/api/client.js');
 
 const getClient = () => createClient();
@@ -89,7 +88,11 @@ describe('billing payment-method bind — browser opened successfully', () => {
 
   it('TEXT format: outputs fallback copy prompt and URL', async () => {
     const r = await runCommand(buildBind, [
-      'billing', 'payment-method', 'bind', '--format', 'text',
+      'billing',
+      'payment-method',
+      'bind',
+      '--format',
+      'text',
     ]);
     expect(r.exitCode).toBeUndefined();
     expect(r.stdout).toContain('If the browser did not open automatically');
@@ -98,7 +101,11 @@ describe('billing payment-method bind — browser opened successfully', () => {
 
   it('JSON format: outputs structured payload with opened=true', async () => {
     const r = await runCommand(buildBind, [
-      'billing', 'payment-method', 'bind', '--format', 'json',
+      'billing',
+      'payment-method',
+      'bind',
+      '--format',
+      'json',
     ]);
     expect(r.exitCode).toBeUndefined();
     const payload = JSON.parse(r.stdout);
@@ -124,7 +131,11 @@ describe('billing payment-method bind — browser failed to open', () => {
 
   it('TEXT format: outputs manual-copy prompt and URL', async () => {
     const r = await runCommand(buildBind, [
-      'billing', 'payment-method', 'bind', '--format', 'text',
+      'billing',
+      'payment-method',
+      'bind',
+      '--format',
+      'text',
     ]);
     expect(r.exitCode).toBeUndefined();
     expect(r.stdout).toContain('Please copy the link below');
@@ -133,7 +144,11 @@ describe('billing payment-method bind — browser failed to open', () => {
 
   it('JSON format: outputs structured payload with opened=false', async () => {
     const r = await runCommand(buildBind, [
-      'billing', 'payment-method', 'bind', '--format', 'json',
+      'billing',
+      'payment-method',
+      'bind',
+      '--format',
+      'json',
     ]);
     expect(r.exitCode).toBeUndefined();
     const payload = JSON.parse(r.stdout);
@@ -149,7 +164,11 @@ describe('billing payment-method bind — behavioral constraints', () => {
   it('exit code is always 0 regardless of browser outcome', async () => {
     openBrowserMock.mockReturnValue(false);
     const r = await runCommand(buildBind, [
-      'billing', 'payment-method', 'bind', '--format', 'json',
+      'billing',
+      'payment-method',
+      'bind',
+      '--format',
+      'json',
     ]);
     // exitCode undefined means no process.exit was called (implicit 0)
     expect(r.exitCode).toBeUndefined();
@@ -164,7 +183,11 @@ describe('billing payment-method bind — behavioral constraints', () => {
   it('bind URL is the fixed management page URL', async () => {
     openBrowserMock.mockReturnValue(true);
     const r = await runCommand(buildBind, [
-      'billing', 'payment-method', 'bind', '--format', 'json',
+      'billing',
+      'payment-method',
+      'bind',
+      '--format',
+      'json',
     ]);
     const payload = JSON.parse(r.stdout);
     expect(payload.bindUrl).toBe(BIND_URL);

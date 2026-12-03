@@ -8,13 +8,22 @@ import { buildBillingLimitViewModel, defaultViewContext } from '../../view-model
 import { renderBillingLimitInk } from '../../ui/BillingLimit.js';
 import { renderTextBillingLimit } from '../../output/text/billing.js';
 import { handleError } from '../../utils/errors.js';
+import { addExamples, addHelpSection, setLongDescription } from '../../utils/commander-helpers.js';
+import { formatCmd } from '../../utils/runtime-mode.js';
+import { PAYG_LIMIT_NOTE } from '../../view-models/billing/limit.js';
 
 export function registerBillingLimitCommand(parent: Command, getClient: ClientFactory): void {
   const limit = parent
     .command('limit')
-    .description('Show consumption limit and alert configuration')
-    .option('--format <fmt>', 'Output format: table, json, text (default: auto)');
+    .description('Show the current PAYG spending limit and alert threshold')
+    .option('--format <fmt>', 'Output format (default: auto)');
 
+  setLongDescription(limit, 'Show the current PAYG spending limit and alert threshold.');
+  addExamples(limit, [formatCmd('billing limit'), formatCmd('billing limit --format json')]);
+  addHelpSection(limit, 'Notes', [
+    'This command is read-only and uses the current account.',
+    PAYG_LIMIT_NOTE,
+  ]);
   limit.action(billingLimitAction(limit, getClient));
 }
 

@@ -57,9 +57,24 @@ describe('renderTextUsageSummary', () => {
       price: { amount: 50, currency: 'USD', cycle: 'monthly' },
       included_models: ['qwen3.5-plus'],
       windows: {
-        per_5h: { remaining: 4820, total: 6000, used_pct: 20, next_reset_at: '2099-01-01T00:00:00Z' },
-        weekly: { remaining: 38200, total: 45000, used_pct: 15, next_reset_at: '2099-01-01T00:00:00Z' },
-        monthly: { remaining: 82500, total: 90000, used_pct: 8, next_reset_at: '2099-01-01T00:00:00Z' },
+        per_5h: {
+          remaining: 4820,
+          total: 6000,
+          used_pct: 20,
+          next_reset_at: '2099-01-01T00:00:00Z',
+        },
+        weekly: {
+          remaining: 38200,
+          total: 45000,
+          used_pct: 15,
+          next_reset_at: '2099-01-01T00:00:00Z',
+        },
+        monthly: {
+          remaining: 82500,
+          total: 90000,
+          used_pct: 8,
+          next_reset_at: '2099-01-01T00:00:00Z',
+        },
       },
     },
     token_plan: { subscribed: false },
@@ -112,6 +127,46 @@ describe('renderTextUsageSummary', () => {
     const out = captureStdout(() => renderTextUsageSummary(vm));
     expect(out).toContain('No pay-as-you-go usage in this period.');
   });
+
+  it.each([
+    { remaining: 75, total: 100, used: 25, left: 75 },
+    { remaining: 100, total: 100, used: 0, left: 100 },
+    { remaining: 0, total: 100, used: 100, left: 0 },
+    { remaining: 87.5, total: 100, used: 12.5, left: 87.5 },
+    { remaining: 0, total: 0, used: 0, left: 0 },
+  ])(
+    'renders Used=$used% while preserving Quota Left=$left%',
+    ({ remaining, total, used, left }) => {
+      const window = { remaining, total, used_pct: used, next_reset_at: '2099-01-01T00:00:00Z' };
+      const response: UsageSummaryResponse = {
+        ...baseResponse,
+        coding_plan: {
+          subscribed: true,
+          windows: { per_5h: window, weekly: window, monthly: window },
+        },
+      };
+      const vm = buildUsageSummaryViewModel(response);
+      const out = captureStdout(() => renderTextUsageSummary(vm));
+      const rows = out.split('\n').filter((line) => /Per 5 hours|This week|This month/.test(line));
+      expect(
+        rows.map((line) =>
+          line
+            .trim()
+            .split(/\s{2,}/)
+            .slice(0, 4),
+        ),
+      ).toEqual([
+        ['Per 5 hours', `${remaining} req`, `${total}`, `${used}%`],
+        ['This week', `${remaining} req`, `${total}`, `${used}%`],
+        ['This month', `${remaining} req`, `${total}`, `${used}%`],
+      ]);
+      expect(vm.codingPlan?.windows[0].progressBar).toEqual({
+        percentage: left,
+        mode: 'remaining',
+        label: `${left}%`,
+      });
+    },
+  );
 
   it('skips Coding Plan section when not subscribed', () => {
     const response: UsageSummaryResponse = {
@@ -201,7 +256,10 @@ describe('renderTextUsageLogs', () => {
     };
   }
 
-  function makeResponse(items: UsageLogItem[], overrides: Partial<UsageLogsResponse> = {}): UsageLogsResponse {
+  function makeResponse(
+    items: UsageLogItem[],
+    overrides: Partial<UsageLogsResponse> = {},
+  ): UsageLogsResponse {
     return {
       totalCount: items.length,
       page: 1,
@@ -226,9 +284,7 @@ describe('renderTextUsageLogs', () => {
   });
 
   it('renders empty usage as a single em-dash', () => {
-    const vm = buildUsageLogsViewModel(
-      makeResponse([makeItem({ usages: [] })]),
-    );
+    const vm = buildUsageLogsViewModel(makeResponse([makeItem({ usages: [] })]));
     const out = captureStdout(() => renderTextUsageLogs(vm));
     expect(out).toContain('—');
   });
@@ -254,9 +310,7 @@ describe('renderTextUsageLogs', () => {
 
   it('keeps error-code visible when a row has a non-2xx status', () => {
     const vm = buildUsageLogsViewModel(
-      makeResponse([
-        makeItem({ statusCode: 429, errorCode: 'Throttling.User' }),
-      ]),
+      makeResponse([makeItem({ statusCode: 429, errorCode: 'Throttling.User' })]),
     );
     const out = captureStdout(() => renderTextUsageLogs(vm));
     expect(out).toContain('429');

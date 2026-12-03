@@ -228,6 +228,16 @@ function isAuth(error: unknown): boolean {
   return nameOf(error) === 'AuthenticationRequiredError';
 }
 
+export function isGatewayAuthenticationError(error: unknown): boolean {
+  const name = nameOf(error);
+  const code = String((error as { code?: unknown } | null)?.code ?? '');
+  return (
+    (name === 'GatewayEnvelopeError' && code === '401') ||
+    ((name === 'GatewayEnvelopeError' || name === 'GatewayBusinessError') &&
+      code === 'BailianGateway.Login.NotLogined')
+  );
+}
+
 // ────────────────────────────────────────────────────────────────────
 // Unified error handler
 // ────────────────────────────────────────────────────────────────────
@@ -244,6 +254,13 @@ export function handleError(error: unknown, format: 'json' | 'table' | 'text'): 
   flushDebugReport();
 
   if ((error as { code?: string })?.code === 'repl.exit.intercepted') throw error;
+
+  if (isGatewayAuthenticationError(error))
+    error = new CliError({
+      code: 'AUTH_REQUIRED',
+      message: `Not authenticated. Run: ${loginCommand()}`,
+      exitCode: EXIT_CODES.AUTH_FAILURE,
+    });
 
   // Gateway business error
   if (isBusiness(error)) {

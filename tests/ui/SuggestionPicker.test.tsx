@@ -16,9 +16,7 @@ import stripAnsi from 'strip-ansi';
 import type { CategorySuggestion } from '../../src/types/support.js';
 
 // ── Mock ink: capture useInput callback + provide stub useApp ───────────
-let capturedInputHandler:
-  | ((input: string, key: Record<string, boolean>) => void)
-  | null = null;
+let capturedInputHandler: ((input: string, key: Record<string, boolean>) => void) | null = null;
 const exitMock = vi.fn();
 
 vi.mock('ink', async () => {
@@ -50,8 +48,18 @@ function pressKey(input: string, key: Partial<Record<string, boolean>> = {}): vo
 }
 
 const SAMPLE_SUGGESTIONS: CategorySuggestion[] = [
-  { categoryId: 'sug-1', categoryName: 'API Errors', categoryPath: 'Technical > API Errors', score: 0.9 },
-  { categoryId: 'sug-2', categoryName: 'Billing Issues', categoryPath: 'Billing > Payment', score: 0.7 },
+  {
+    categoryId: 'sug-1',
+    categoryName: 'API Errors',
+    categoryPath: 'Technical > API Errors',
+    score: 0.9,
+  },
+  {
+    categoryId: 'sug-2',
+    categoryName: 'Billing Issues',
+    categoryPath: 'Billing > Payment',
+    score: 0.7,
+  },
 ];
 
 describe('<SuggestionPicker /> rendering', () => {

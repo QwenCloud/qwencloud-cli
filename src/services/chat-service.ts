@@ -256,10 +256,9 @@ export class ChatService {
   }
 
   /**
-   * Reduce the upstream OpenAI-compatible payload to the PRD's chat `data`
-   * shape: the assistant text plus its finish reason. The raw upstream body is
-   * intentionally not passed through — the envelope is the CLI's stable
-   * contract, and callers that need native fields use `--request` + the API.
+   * Map the upstream OpenAI-compatible payload to chat `data` containing the
+   * assistant text and finish reason. This keeps the CLI response stable
+   * across backend response formats.
    */
   private extractData(upstream: Record<string, unknown>): Record<string, unknown> {
     const choices = upstream.choices;

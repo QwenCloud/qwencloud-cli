@@ -49,7 +49,12 @@ function replySvc(over: Record<string, unknown>): Partial<ApiClient> {
 
 // Drives the TextArea-backed multilineInput used in interactive mode.
 type TextAreaBehavior = 'happy' | 'cancelled' | 'empty';
-const textAreaHolder: { behavior: TextAreaBehavior; content: string; callCount: number; contents: string[] } = {
+const textAreaHolder: {
+  behavior: TextAreaBehavior;
+  content: string;
+  callCount: number;
+  contents: string[];
+} = {
   behavior: 'happy',
   content: 'Please check the logs',
   callCount: 0,
@@ -83,9 +88,10 @@ vi.mock('../../../src/ui/render.js', () => ({
       }
       // Support sequential content for multi-call scenarios
       const idx = textAreaHolder.callCount++;
-      const content = textAreaHolder.contents.length > idx
-        ? textAreaHolder.contents[idx]
-        : textAreaHolder.content;
+      const content =
+        textAreaHolder.contents.length > idx
+          ? textAreaHolder.contents[idx]
+          : textAreaHolder.content;
       onSubmit(content);
     }
   }),
@@ -280,18 +286,20 @@ describe('support reply — content pre-check blocking', () => {
     // We need the second renderInteractive call to return empty
     let renderCallCount = 0;
     const { renderInteractive } = await import('../../../src/ui/render.js');
-    (renderInteractive as ReturnType<typeof vi.fn>).mockImplementation(async (element: React.ReactElement) => {
-      const props = (element as unknown as { props: Record<string, unknown> }).props;
-      if (typeof props.onSubmit === 'function') {
-        const onSubmit = props.onSubmit as (text: string) => void;
-        renderCallCount++;
-        if (renderCallCount === 1) {
-          onSubmit('flagged content');
-        } else {
-          onSubmit(''); // empty = cancel
+    (renderInteractive as ReturnType<typeof vi.fn>).mockImplementation(
+      async (element: React.ReactElement) => {
+        const props = (element as unknown as { props: Record<string, unknown> }).props;
+        if (typeof props.onSubmit === 'function') {
+          const onSubmit = props.onSubmit as (text: string) => void;
+          renderCallCount++;
+          if (renderCallCount === 1) {
+            onSubmit('flagged content');
+          } else {
+            onSubmit(''); // empty = cancel
+          }
         }
-      }
-    });
+      },
+    );
 
     const r = await runCommand(buildSupportReply, [
       'support',
@@ -316,7 +324,10 @@ describe('support reply — interactive message input', () => {
 
     const createMessageSpy = vi.fn(async () => undefined);
     holder.client = makeMockApiClient(
-      replySvc({ identifyRiskWord: async () => ({ hasRisk: false }), createMessage: createMessageSpy }),
+      replySvc({
+        identifyRiskWord: async () => ({ hasRisk: false }),
+        createMessage: createMessageSpy,
+      }),
     );
 
     const r = await runCommand(buildSupportReply, [
@@ -342,7 +353,10 @@ describe('support reply — interactive message input', () => {
 
     const createMessageSpy = vi.fn(async () => undefined);
     holder.client = makeMockApiClient(
-      replySvc({ identifyRiskWord: async () => ({ hasRisk: false }), createMessage: createMessageSpy }),
+      replySvc({
+        identifyRiskWord: async () => ({ hasRisk: false }),
+        createMessage: createMessageSpy,
+      }),
     );
 
     const r = await runCommand(buildSupportReply, [
@@ -364,7 +378,10 @@ describe('support reply — interactive message input', () => {
 
     const createMessageSpy = vi.fn(async () => undefined);
     holder.client = makeMockApiClient(
-      replySvc({ identifyRiskWord: async () => ({ hasRisk: false }), createMessage: createMessageSpy }),
+      replySvc({
+        identifyRiskWord: async () => ({ hasRisk: false }),
+        createMessage: createMessageSpy,
+      }),
     );
 
     const r = await runCommand(buildSupportReply, [

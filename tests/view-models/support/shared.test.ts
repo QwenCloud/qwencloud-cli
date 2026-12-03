@@ -15,9 +15,7 @@ import { maskEmail } from '../../../src/view-models/support/shared.js';
 
 describe('maskEmail — email masking', () => {
   it('masks a standard email keeping the first local char and full domain', () => {
-    expect(maskEmail('alice@mock-api.test.qwencloud.com')).toBe(
-      'a***@mock-api.test.qwencloud.com',
-    );
+    expect(maskEmail('alice@mock-api.test.qwencloud.com')).toBe('a***@mock-api.test.qwencloud.com');
   });
 
   it('masks a single-char local part', () => {

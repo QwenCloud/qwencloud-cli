@@ -2,6 +2,8 @@ import React from 'react';
 import { Box, Text } from 'ink';
 import { Section } from './Section.js';
 import { renderWithInk } from './render.js';
+import { commercialNoteLines } from './commercialOutput.js';
+import { BILLING_UTC_TIME_NOTE } from '../utils/date.js';
 import { colors } from './theme.js';
 import { useTerminalSize } from './useTerminalSize.js';
 import type { TokenPlanListViewModel } from '../view-models/subscription/tokenplan-list.js';
@@ -80,5 +82,10 @@ export function TokenPlanListInk({ vm }: { vm: TokenPlanListViewModel }) {
 
 export async function renderTokenPlanListInk(vm: TokenPlanListViewModel): Promise<void> {
   await renderWithInk(<TokenPlanListInk vm={vm} />, { trailingNewline: false });
+  process.stdout.write(
+    '\n' +
+      commercialNoteLines([BILLING_UTC_TIME_NOTE], process.stdout.columns || 120).join('\n') +
+      '\n',
+  );
   process.stdout.write(`\n${vm.note}\n`);
 }

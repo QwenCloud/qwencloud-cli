@@ -336,6 +336,65 @@ describe('Derived session authentication and cache ownership', () => {
 });
 
 describe('Cs-data shared cancellation and time budget', () => {
+  it('keeps shared issuance alive for a longer waiter after the short waiter times out', async () => {
+    vi.useFakeTimers();
+    let issuedSignal: AbortSignal | undefined;
+    const issue = vi.fn(async (_session: unknown, signal: AbortSignal) => {
+      issuedSignal = signal;
+      return new Promise<string>((resolve) =>
+        setTimeout(() => resolve('mock-shared-derived'), 250),
+      );
+    });
+    const short = sessionApi.createCsDataBudget(undefined, 80);
+    const long = sessionApi.createCsDataBudget(undefined, 1000);
+    try {
+      const first = sessionApi.acquireCsDataSession(
+        context,
+        issue,
+        short.signal,
+        short.remaining(),
+      );
+      const firstRejected = expect(first).rejects.toMatchObject({ name: 'RequestTimeoutError' });
+      await vi.advanceTimersByTimeAsync(0);
+      const second = sessionApi.acquireCsDataSession(context, issue, long.signal, long.remaining());
+      await vi.advanceTimersByTimeAsync(80);
+      await firstRejected;
+      expect(long.signal.aborted).toBe(false);
+      expect(issuedSignal?.aborted).toBe(false);
+      expect(writeEncryptedCredentials).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(170);
+      await expect(second).resolves.toMatchObject({
+        session: { token: 'mock-shared-derived' },
+        fresh: true,
+      });
+      expect(issue).toHaveBeenCalledTimes(1);
+      expect(writeEncryptedCredentials).toHaveBeenCalledTimes(1);
+    } finally {
+      short.dispose();
+      long.dispose();
+    }
+  });
+
+  it('enforces the last waiter deadline and aborts abandoned issuance without caching', async () => {
+    vi.useFakeTimers();
+    let issuedSignal: AbortSignal | undefined;
+    const issue = vi.fn(async (_session: unknown, signal: AbortSignal) => {
+      issuedSignal = signal;
+      return new Promise<string>(() => {});
+    });
+    const request = sessionApi.acquireCsDataSession(
+      context,
+      issue,
+      new AbortController().signal,
+      80,
+    );
+    const rejected = expect(request).rejects.toMatchObject({ name: 'RequestTimeoutError' });
+    await vi.advanceTimersByTimeAsync(80);
+    await rejected;
+    expect(issuedSignal?.aborted).toBe(true);
+    expect(writeEncryptedCredentials).not.toHaveBeenCalled();
+  });
+
   it.each([true, false])(
     'keeps each waiter within its own budget when the short waiter starts first: %s',
     async (shortFirst) => {

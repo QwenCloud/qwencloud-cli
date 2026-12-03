@@ -166,8 +166,20 @@ describe('usage payg command (one-shot)', () => {
   // construction) gets executed.
   describe('Ink rendering (table mode)', () => {
     const originalIsTTY = process.stdout.isTTY;
-    beforeEach(() => { Object.defineProperty(process.stdout, 'isTTY', { value: true, writable: true, configurable: true }); });
-    afterEach(() => { Object.defineProperty(process.stdout, 'isTTY', { value: originalIsTTY, writable: true, configurable: true }); });
+    beforeEach(() => {
+      Object.defineProperty(process.stdout, 'isTTY', {
+        value: true,
+        writable: true,
+        configurable: true,
+      });
+    });
+    afterEach(() => {
+      Object.defineProperty(process.stdout, 'isTTY', {
+        value: originalIsTTY,
+        writable: true,
+        configurable: true,
+      });
+    });
     it('invokes renderInteractive with InteractiveTable for non-empty payg', async () => {
       holder.client = makeMockApiClient({
         getUsageSummary: async () => ({
@@ -224,9 +236,7 @@ describe('usage payg command (one-shot)', () => {
           coding_plan: { subscribed: false },
           token_plan: { subscribed: false },
           pay_as_you_go: {
-            models: [
-              { model_id: 'm1', usage: { tokens: 15 }, cost: 0.001, currency: 'USD' },
-            ],
+            models: [{ model_id: 'm1', usage: { tokens: 15 }, cost: 0.001, currency: 'USD' }],
             total: { cost: 0.001, currency: 'USD' },
           },
         }),

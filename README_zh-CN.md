@@ -6,8 +6,8 @@
 
 > [QwenCloud](https://www.qwencloud.com/) 官方命令行工具。用于在终端或 AI Agent 运行环境中发现模型、查询用量、管理认证并诊断本地配置。
 
-![Version](https://img.shields.io/badge/version-1.7.0-blue)
-![Node](https://img.shields.io/badge/node-%3E%3D18-green)
+![Version](https://img.shields.io/badge/version-1.8.0-blue)
+![Node](https://img.shields.io/badge/node-%3E%3D20-green)
 ![License](https://img.shields.io/badge/license-Apache--2.0-green)
 
 [English](./README.md) · **中文**
@@ -137,10 +137,10 @@ qwencloud auth login --complete --format json
 | 认证       | `auth login`, `auth logout`, `auth status`                                                                            | `--init-only`, `--complete`, `--timeout`, `--format`                                                                           |
 | 模型       | `models list`, `models info`, `models search`                                                                         | `--input`, `--output`, `--all`, `--verbose`, `--page`, `--per-page`, `--format`                                                |
 | 用量       | `usage summary`, `usage breakdown`, `usage free-tier`, `usage payg`, `usage logs`                                     | `--period`, `--from`, `--to`, `--days`, `--model`, `--granularity`, `--format`                                                 |
-| 账单       | `billing summary`, `billing breakdown`, `billing limit`, `billing payment-method list`, `billing payment-method bind` | `--from`, `--to`, `--period`, `--group-by`, `--granularity`, `--format`                                                        |
+| 账单       | `billing overview`, `billing total-due`, `billing payg-breakdown`, `billing limit`, `billing payment-method list`, `billing payment-method bind`, `billing summary`（已弃用）, `billing breakdown`（已弃用） | `--from`, `--to`, `--charge-type`, `--granularity`, `--list-filter-values`, `--service`, `--model`, `--page`, `--page-size`, `--format`   |
 | 业务空间   | `workspace list`, `workspace limit`                                                                                   | `--format`                                                                                                                     |
-| 订阅       | `subscription status`, `subscription orders`                                                                          | `--plan`, `--type`, `--page`, `--page-size`, `--format`                                                                        |
-| Token Plan | `subscription tokenplan list`, `subscription tokenplan status`, `subscription tokenplan seats`                        | `--edition`, `--billing-cycle`, `--include-models`, `--spec-type`, `--page`, `--page-size`, `--format`                         |
+| 订阅       | `subscription status`, `subscription orders`                                                                          | `--plan`, `--payment-status`, `--order-id`, `--type`, `--detail`, `--page`, `--page-size`, `--format`     |
+| Token Plan | `subscription tokenplan list`, `subscription tokenplan status`, `subscription tokenplan seats`, `subscription tokenplan addons list` | `--edition`, `--billing-cycle`, `--include-models`, `--seat-type`, `--assignment`, `--status`, `--page`, `--page-size`, `--format` |
 | 文档       | `docs search`, `docs view`                                                                                            | `--format`                                                                                                                     |
 | 工单       | `support list`, `support view`, `support create`, `support reply`, `support close`, `support rate`                    | `--format`                                                                                                                     |
 | 插件       | `plugin list`, `plugin install`, `plugin update`, `plugin uninstall`, `plugin init`, `plugin validate`                | `--name`, `--command`, `--force`, `--format`                                                                                   |
@@ -149,12 +149,17 @@ qwencloud auth login --complete --format json
 | Shell      | `completion install`, `completion generate`                                                                           | `--shell`                                                                                                                      |
 | 版本       | `version`                                                                                                             | `--check`                                                                                                                      |
 
+日明细使用 `billing payg-breakdown --granularity day`，可按 `--api-key-id`、`--workspace-id`、`--fee-type` 和 `--production-step` 筛选。旧 `billing breakdown` 使用 `--group-by` 分组。
+
+> `billing summary` 与 `billing breakdown` 已弃用，后续版本可能移除，请分别迁移到 `billing overview` 与 `billing payg-breakdown`；`subscription tokenplan seats --spec-type` 已弃用，请改用 `--seat-type`。替代命令并非完全等价，迁移前请先查看对应命令的 `--help`。
+
 使用 help 查看精确语法：
 
 ```bash
 qwencloud --help
 qwencloud models --help
 qwencloud usage breakdown --help
+qwencloud billing --help
 qwencloud subscription tokenplan --help
 ```
 

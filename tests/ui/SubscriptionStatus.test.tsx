@@ -65,7 +65,7 @@ describe('SubscriptionStatusInk (rendered)', () => {
     const out = frame(<SubscriptionStatusInk vm={vm} />);
     expect(out).toMatch(/individual-end\n[^\S\n]*\n\s*Team/);
     expect(out).not.toMatch(/individual-end\n[^\S\n]*\n[^\S\n]*\n\s*Team/);
-    expect(out).toMatch(/team-end$/);
+    expect(out).toMatch(/team-end\n\nNote: Times: UTC \(UTC\+0\)\.$/);
   });
   it.each(['individual', 'team'] as const)(
     'keeps the narrow first-record gap specific to edition %s',
@@ -262,7 +262,7 @@ describe('SubscriptionStatusInk (rendered)', () => {
       ctx,
     );
     const out = frame(<SubscriptionStatusInk vm={vm} />);
-    expect(out).toMatch(/^    ─── Add-on Credit Packs ─+$/m);
+    expect(out).toMatch(/^ {4}─── Add-on Credit Packs ─+$/m);
     expect(out).toContain('fr-001');
     expect(out).toContain('250,000');
     expect(out).toContain('2099-12-31');
@@ -318,7 +318,7 @@ describe('SubscriptionStatusInk (rendered)', () => {
       ctx,
     );
     const out = frame(<SubscriptionStatusInk vm={vm} />);
-    expect(out).toMatch(/^    ─── Recent Token Plan Orders \(latest 2\) ─+$/m);
+    expect(out).toMatch(/^ {4}─── Recent Token Plan Orders \(latest 2\) ─+$/m);
     expect(out).toContain('ord-101');
     expect(out).toContain('Purchase');
     expect(out).toContain('2026-04-15');

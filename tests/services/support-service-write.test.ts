@@ -202,7 +202,13 @@ describe('SupportService.listMessages — role normalization', () => {
   it('normalizes numeric role 1 to "system"', async () => {
     apiClient.callFlatApi.mockResolvedValue({
       Data: {
-        DataList: [{ UserInfo: { Role: 1, NickName: 'Bot' }, DataInfo: { Content: 'Hello' }, CreateTime: 1000 }],
+        DataList: [
+          {
+            UserInfo: { Role: 1, NickName: 'Bot' },
+            DataInfo: { Content: 'Hello' },
+            CreateTime: 1000,
+          },
+        ],
       },
     });
     const result = await service.listMessages('T-001');
@@ -214,7 +220,13 @@ describe('SupportService.listMessages — role normalization', () => {
   it('normalizes numeric role 2 to "agent"', async () => {
     apiClient.callFlatApi.mockResolvedValue({
       Data: {
-        DataList: [{ UserInfo: { Role: 2, UserName: 'Alice' }, DataInfo: { Content: 'Hi' }, CreateTime: 2000 }],
+        DataList: [
+          {
+            UserInfo: { Role: 2, UserName: 'Alice' },
+            DataInfo: { Content: 'Hi' },
+            CreateTime: 2000,
+          },
+        ],
       },
     });
     const result = await service.listMessages('T-001');
@@ -260,7 +272,9 @@ describe('SupportService.listMessages — role normalization', () => {
   it('uses Timestamp as createdAt fallback when other fields are missing', async () => {
     apiClient.callFlatApi.mockResolvedValue({
       Data: {
-        dataList: [{ userInfo: { role: 'customer' }, dataInfo: { content: 'msg' }, Timestamp: 9999 }],
+        dataList: [
+          { userInfo: { role: 'customer' }, dataInfo: { content: 'msg' }, Timestamp: 9999 },
+        ],
       },
     });
     const result = await service.listMessages('T-001');
@@ -284,10 +298,21 @@ describe('SupportService.getTicketDetail', () => {
   it('fetches ticket detail and messages concurrently', async () => {
     apiClient.callFlatApi
       .mockResolvedValueOnce({
-        Data: { values: { vid: 'T-010', title: 'Concurrent', status: { value: 'dealing' }, gmt_create: 1000 } },
+        Data: {
+          values: {
+            vid: 'T-010',
+            title: 'Concurrent',
+            status: { value: 'dealing' },
+            gmt_create: 1000,
+          },
+        },
       })
       .mockResolvedValueOnce({
-        Data: { dataList: [{ userInfo: { role: 'agent' }, dataInfo: { content: 'Reply' }, gmtCreate: 2000 }] },
+        Data: {
+          dataList: [
+            { userInfo: { role: 'agent' }, dataInfo: { content: 'Reply' }, gmtCreate: 2000 },
+          ],
+        },
       });
 
     const result = await service.getTicketDetail('T-010');
@@ -345,7 +370,15 @@ describe('SupportService.getCategoryTree', () => {
 
   it('handles Data as object with List field', async () => {
     apiClient.callFlatApi.mockResolvedValue({
-      Data: { List: [{ Id: 100, Name: 'Support', SubCategoryList: [{ CategoryId: 200, CategoryName: 'Billing' }] }] },
+      Data: {
+        List: [
+          {
+            Id: 100,
+            Name: 'Support',
+            SubCategoryList: [{ CategoryId: 200, CategoryName: 'Billing' }],
+          },
+        ],
+      },
     });
     const result = await service.getCategoryTree();
     expect(result).toHaveLength(1);
@@ -402,7 +435,11 @@ describe('SupportService.suggestCategory', () => {
   it('calls Type A with product=Workorder, action=SuggestCategoryNew', async () => {
     apiClient.callFlatApi.mockResolvedValue({ Data: [] });
     await service.suggestCategory('my API key does not work');
-    const opts = apiClient.callFlatApi.mock.calls[0][0] as { product: string; action: string; params: Record<string, unknown> };
+    const opts = apiClient.callFlatApi.mock.calls[0][0] as {
+      product: string;
+      action: string;
+      params: Record<string, unknown>;
+    };
     expect(opts.product).toBe('Workorder');
     expect(opts.action).toBe('SuggestCategoryNew');
     expect(opts.params.Content).toBe('my API key does not work');
@@ -411,8 +448,18 @@ describe('SupportService.suggestCategory', () => {
   it('normalizes array Data response into CategorySuggestion[]', async () => {
     apiClient.callFlatApi.mockResolvedValue({
       Data: [
-        { categoryId: '10', categoryName: 'Model Inference', categoryPath: 'Model > Inference', score: 0.95 },
-        { categoryId: '20', categoryName: 'Billing', categoryPath: 'Account > Billing', score: 0.8 },
+        {
+          categoryId: '10',
+          categoryName: 'Model Inference',
+          categoryPath: 'Model > Inference',
+          score: 0.95,
+        },
+        {
+          categoryId: '20',
+          categoryName: 'Billing',
+          categoryPath: 'Account > Billing',
+          score: 0.8,
+        },
       ],
     });
     const result = await service.suggestCategory('timeout issue');
@@ -425,7 +472,11 @@ describe('SupportService.suggestCategory', () => {
 
   it('handles object Data with Suggestions field', async () => {
     apiClient.callFlatApi.mockResolvedValue({
-      Data: { Suggestions: [{ CategoryId: 5, CategoryName: 'Accounts', CategoryPath: 'General > Accounts' }] },
+      Data: {
+        Suggestions: [
+          { CategoryId: 5, CategoryName: 'Accounts', CategoryPath: 'General > Accounts' },
+        ],
+      },
     });
     const result = await service.suggestCategory('account issue');
     expect(result).toHaveLength(1);
@@ -476,7 +527,11 @@ describe('SupportService.createTicket', () => {
   it('calls Type A with product=Workorder, action=CreateTicketNew', async () => {
     apiClient.callFlatApi.mockResolvedValue({ Data: 'VID-001' });
     await service.createTicket({ categoryId: '10', description: 'My issue' });
-    const opts = apiClient.callFlatApi.mock.calls[0][0] as { product: string; action: string; params: Record<string, unknown> };
+    const opts = apiClient.callFlatApi.mock.calls[0][0] as {
+      product: string;
+      action: string;
+      params: Record<string, unknown>;
+    };
     expect(opts.product).toBe('Workorder');
     expect(opts.action).toBe('CreateTicketNew');
     expect(opts.params.CategoryId).toBe('10');
@@ -510,7 +565,9 @@ describe('SupportService.createTicket', () => {
 
   it('propagates API errors', async () => {
     apiClient.callFlatApi.mockRejectedValue(new Error('rate limit exceeded'));
-    await expect(service.createTicket({ categoryId: '1', description: 'test' })).rejects.toThrow('rate limit exceeded');
+    await expect(service.createTicket({ categoryId: '1', description: 'test' })).rejects.toThrow(
+      'rate limit exceeded',
+    );
   });
 });
 
@@ -530,7 +587,11 @@ describe('SupportService.createMessage', () => {
   it('calls Type A with product=Workorder, action=CreateMessage', async () => {
     apiClient.callFlatApi.mockResolvedValue({});
     await service.createMessage('T-001', 'Here is more info');
-    const opts = apiClient.callFlatApi.mock.calls[0][0] as { product: string; action: string; params: Record<string, unknown> };
+    const opts = apiClient.callFlatApi.mock.calls[0][0] as {
+      product: string;
+      action: string;
+      params: Record<string, unknown>;
+    };
     expect(opts.product).toBe('Workorder');
     expect(opts.action).toBe('CreateMessage');
     expect(opts.params.TicketId).toBe('T-001');
@@ -559,7 +620,11 @@ describe('SupportService.identifyRiskWord', () => {
   it('calls Type A with product=Workorder, action=IdentifyCustomerWord', async () => {
     apiClient.callFlatApi.mockResolvedValue({ Data: false });
     await service.identifyRiskWord('T-001', 'safe text');
-    const opts = apiClient.callFlatApi.mock.calls[0][0] as { product: string; action: string; params: Record<string, unknown> };
+    const opts = apiClient.callFlatApi.mock.calls[0][0] as {
+      product: string;
+      action: string;
+      params: Record<string, unknown>;
+    };
     expect(opts.product).toBe('Workorder');
     expect(opts.action).toBe('IdentifyCustomerWord');
     expect(opts.params.TicketId).toBe('T-001');
@@ -652,7 +717,11 @@ describe('SupportService.cancelTicket', () => {
   it('calls Type A with product=Workorder, action=CancelTicket', async () => {
     apiClient.callFlatApi.mockResolvedValue({});
     await service.cancelTicket('T-001');
-    const opts = apiClient.callFlatApi.mock.calls[0][0] as { product: string; action: string; params: Record<string, unknown> };
+    const opts = apiClient.callFlatApi.mock.calls[0][0] as {
+      product: string;
+      action: string;
+      params: Record<string, unknown>;
+    };
     expect(opts.product).toBe('Workorder');
     expect(opts.action).toBe('CancelTicket');
     expect(opts.params.TicketId).toBe('T-001');
@@ -662,6 +731,8 @@ describe('SupportService.cancelTicket', () => {
     apiClient.callFlatApi.mockRejectedValue(
       Object.assign(new Error('ticket already closed'), { name: 'GatewayBusinessError' }),
     );
-    await expect(service.cancelTicket('T-001')).rejects.toMatchObject({ name: 'GatewayBusinessError' });
+    await expect(service.cancelTicket('T-001')).rejects.toMatchObject({
+      name: 'GatewayBusinessError',
+    });
   });
 });

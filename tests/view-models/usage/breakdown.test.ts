@@ -69,7 +69,11 @@ describe('buildUsageBreakdownViewModel — pickBillingUnit override behaviour', 
     const vm = buildUsageBreakdownViewModel(
       makeResponse({
         rows: [
-          { period: '2026-04-01', usage: { calls: 2_000_200 } as Record<string, number>, cost: 0.5 },
+          {
+            period: '2026-04-01',
+            usage: { calls: 2_000_200 } as Record<string, number>,
+            cost: 0.5,
+          },
         ],
         total: { usage: { calls: 2_000_200 } as Record<string, number>, cost: 0.5 },
       }),
@@ -112,9 +116,9 @@ describe('buildUsageBreakdownViewModel — inference without override', () => {
     const vm = buildUsageBreakdownViewModel(
       makeResponse({
         rows: [
-          { period: '2026-04-01', usage: { request: 42 } as Record<string, number>, cost: 0.10 },
+          { period: '2026-04-01', usage: { request: 42 } as Record<string, number>, cost: 0.1 },
         ],
-        total: { usage: { request: 42 } as Record<string, number>, cost: 0.10 },
+        total: { usage: { request: 42 } as Record<string, number>, cost: 0.1 },
       }),
     );
     expect(vm.columns.map((c) => c.header)).toEqual(['Date', 'Request', 'Cost']);
@@ -122,9 +126,7 @@ describe('buildUsageBreakdownViewModel — inference without override', () => {
   });
 
   it('defaults to tokens when no rows are present', () => {
-    const vm = buildUsageBreakdownViewModel(
-      makeResponse({ rows: [], total: { cost: 0 } }),
-    );
+    const vm = buildUsageBreakdownViewModel(makeResponse({ rows: [], total: { cost: 0 } }));
     expect(vm.columns.map((c) => c.header)).toEqual(['Date', 'Tokens', 'Cost']);
     expect(vm.isEmpty).toBe(true);
     expect(vm.emptyHint).toMatch(/No usage/);
@@ -134,17 +136,20 @@ describe('buildUsageBreakdownViewModel — inference without override', () => {
 describe('buildUsageBreakdownViewModel — zero-value em-dash rendering', () => {
   it('renders zero across every fixed unit as em-dash', () => {
     const cases: Array<{ unit: string; row: UsageBreakdownRow; cellKey: string }> = [
-      { unit: 'tokens',     row: { period: 'p', tokens_in: 0, cost: 0 },               cellKey: 'tokens' },
-      { unit: 'images',     row: { period: 'p', usage: { images: 0 }, cost: 0 },       cellKey: 'images' },
-      { unit: 'characters', row: { period: 'p', usage: { characters: 0 }, cost: 0 },   cellKey: 'characters' },
-      { unit: 'seconds',    row: { period: 'p', usage: { seconds: 0 }, cost: 0 },      cellKey: 'seconds' },
-      { unit: 'voices',     row: { period: 'p', usage: { voices: 0 }, cost: 0 },       cellKey: 'voices' },
+      { unit: 'tokens', row: { period: 'p', tokens_in: 0, cost: 0 }, cellKey: 'tokens' },
+      { unit: 'images', row: { period: 'p', usage: { images: 0 }, cost: 0 }, cellKey: 'images' },
+      {
+        unit: 'characters',
+        row: { period: 'p', usage: { characters: 0 }, cost: 0 },
+        cellKey: 'characters',
+      },
+      { unit: 'seconds', row: { period: 'p', usage: { seconds: 0 }, cost: 0 }, cellKey: 'seconds' },
+      { unit: 'voices', row: { period: 'p', usage: { voices: 0 }, cost: 0 }, cellKey: 'voices' },
     ];
     for (const c of cases) {
-      const vm = buildUsageBreakdownViewModel(
-        makeResponse({ rows: [c.row], total: { cost: 0 } }),
-        { billingUnitOverride: c.unit },
-      );
+      const vm = buildUsageBreakdownViewModel(makeResponse({ rows: [c.row], total: { cost: 0 } }), {
+        billingUnitOverride: c.unit,
+      });
       expect(vm.items[0].cells[c.cellKey]).toBe('—');
     }
   });
@@ -153,10 +158,10 @@ describe('buildUsageBreakdownViewModel — zero-value em-dash rendering', () => 
     const vm = buildUsageBreakdownViewModel(
       makeResponse({
         rows: [
-          { period: '2026-04-01', usage: { calls: 100 } as Record<string, number>, cost: 0.10 },
-          { period: '2026-04-02', usage: { calls: 0 } as Record<string, number>,   cost: 0 },
+          { period: '2026-04-01', usage: { calls: 100 } as Record<string, number>, cost: 0.1 },
+          { period: '2026-04-02', usage: { calls: 0 } as Record<string, number>, cost: 0 },
         ],
-        total: { usage: { calls: 100 } as Record<string, number>, cost: 0.10 },
+        total: { usage: { calls: 100 } as Record<string, number>, cost: 0.1 },
       }),
     );
     expect(vm.items[0].cells.calls).toBe('100');

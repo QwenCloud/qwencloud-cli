@@ -12,9 +12,7 @@
  *   - Empty list ViewModel construction
  */
 import { describe, it, expect } from 'vitest';
-import {
-  buildSupportListViewModel,
-} from '../../../src/view-models/support/index.js';
+import { buildSupportListViewModel } from '../../../src/view-models/support/index.js';
 
 interface RawTicket {
   id: string;
@@ -52,33 +50,18 @@ describe('buildSupportListViewModel — status mapping', () => {
   it.each(STATUS_MAP)(
     'maps backend status "%s" → display "%s"',
     (backendStatus, expectedDisplay) => {
-      const vm = buildSupportListViewModel(
-        [makeTicket({ status: backendStatus })],
-        1,
-        20,
-        1,
-      );
+      const vm = buildSupportListViewModel([makeTicket({ status: backendStatus })], 1, 20, 1);
       expect(vm.items[0].status).toBe(expectedDisplay);
     },
   );
 
   it('degrades unknown status: capitalizes first letter, replaces underscores with spaces', () => {
-    const vm = buildSupportListViewModel(
-      [makeTicket({ status: 'some_unknown_status' })],
-      1,
-      20,
-      1,
-    );
+    const vm = buildSupportListViewModel([makeTicket({ status: 'some_unknown_status' })], 1, 20, 1);
     expect(vm.items[0].status).toBe('Some unknown status');
   });
 
   it('handles empty string status as degraded display', () => {
-    const vm = buildSupportListViewModel(
-      [makeTicket({ status: '' })],
-      1,
-      20,
-      1,
-    );
+    const vm = buildSupportListViewModel([makeTicket({ status: '' })], 1, 20, 1);
     // Empty string degrades to empty or minimal representation
     expect(vm.items[0].status).toBeDefined();
   });
@@ -87,23 +70,13 @@ describe('buildSupportListViewModel — status mapping', () => {
 describe('buildSupportListViewModel — timestamp formatting', () => {
   it('formats millisecond timestamp into YYYY-MM-DD HH:mm', () => {
     // 2026-05-28T06:23:00.000Z (UTC) → local time format
-    const vm = buildSupportListViewModel(
-      [makeTicket({ createdAt: 1716883380000 })],
-      1,
-      20,
-      1,
-    );
+    const vm = buildSupportListViewModel([makeTicket({ createdAt: 1716883380000 })], 1, 20, 1);
     // The output should match YYYY-MM-DD HH:mm pattern
     expect(vm.items[0].createdAt).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
   });
 
   it('handles zero timestamp gracefully', () => {
-    const vm = buildSupportListViewModel(
-      [makeTicket({ createdAt: 0 })],
-      1,
-      20,
-      1,
-    );
+    const vm = buildSupportListViewModel([makeTicket({ createdAt: 0 })], 1, 20, 1);
     expect(vm.items[0].createdAt).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
   });
 });
@@ -111,35 +84,20 @@ describe('buildSupportListViewModel — timestamp formatting', () => {
 describe('buildSupportListViewModel — title truncation', () => {
   it('preserves titles at exactly 36 characters without truncation', () => {
     const title36 = 'A'.repeat(36);
-    const vm = buildSupportListViewModel(
-      [makeTicket({ title: title36 })],
-      1,
-      20,
-      1,
-    );
+    const vm = buildSupportListViewModel([makeTicket({ title: title36 })], 1, 20, 1);
     expect(vm.items[0].title).toBe(title36);
     expect(vm.items[0].title).not.toContain('…');
   });
 
   it('truncates titles exceeding 36 characters with ellipsis', () => {
     const title50 = 'B'.repeat(50);
-    const vm = buildSupportListViewModel(
-      [makeTicket({ title: title50 })],
-      1,
-      20,
-      1,
-    );
+    const vm = buildSupportListViewModel([makeTicket({ title: title50 })], 1, 20, 1);
     expect(vm.items[0].title.length).toBeLessThanOrEqual(37); // 36 + '…'
     expect(vm.items[0].title).toContain('…');
   });
 
   it('does not truncate short titles', () => {
-    const vm = buildSupportListViewModel(
-      [makeTicket({ title: 'Short title' })],
-      1,
-      20,
-      1,
-    );
+    const vm = buildSupportListViewModel([makeTicket({ title: 'Short title' })], 1, 20, 1);
     expect(vm.items[0].title).toBe('Short title');
   });
 
@@ -171,24 +129,14 @@ describe('buildSupportListViewModel — title truncation', () => {
 
 describe('buildSupportListViewModel — pagination metadata', () => {
   it('includes page, pageSize and total in the view model', () => {
-    const vm = buildSupportListViewModel(
-      [makeTicket()],
-      2,
-      10,
-      42,
-    );
+    const vm = buildSupportListViewModel([makeTicket()], 2, 10, 42);
     expect(vm.page).toBe(2);
     expect(vm.pageSize).toBe(10);
     expect(vm.total).toBe(42);
   });
 
   it('computes totalPages from total and pageSize', () => {
-    const vm = buildSupportListViewModel(
-      [makeTicket()],
-      1,
-      20,
-      42,
-    );
+    const vm = buildSupportListViewModel([makeTicket()], 1, 20, 42);
     expect(vm.totalPages).toBe(3); // ceil(42/20) = 3
   });
 });

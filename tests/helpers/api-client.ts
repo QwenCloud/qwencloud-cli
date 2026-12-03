@@ -15,6 +15,7 @@ import type { BillingService } from '../../src/services/billing-service.js';
 import type { SubscriptionService } from '../../src/services/subscription-service.js';
 import type { SubscriptionTokenPlanService } from '../../src/services/subscription-tokenplan-service.js';
 import type { TokenPlanListService } from '../../src/services/tokenplan-list-service.js';
+import type { TokenPlanAddonsService } from '../../src/services/tokenplan-addons-service.js';
 import type { DocsService, DocsSearchOptions } from '../../src/services/docs-service.js';
 import type { SupportService } from '../../src/services/support-service.js';
 import type { DocContentResult } from '../../src/types/docs.js';
@@ -129,6 +130,7 @@ export function makeMockApiClient(overrides: Partial<ApiClient> = {}): ApiClient
     subscriptionService: subscriptionServiceStub,
     subscriptionTokenPlanService: subscriptionTokenPlanServiceStub,
     tokenPlanListService: tokenPlanListServiceStub,
+    tokenPlanAddonsService: {} as unknown as TokenPlanAddonsService,
     docsService: docsServiceStub,
     supportService: supportServiceStub,
 
@@ -150,6 +152,20 @@ export function makeMockApiClient(overrides: Partial<ApiClient> = {}): ApiClient
     getSubscriptionStatus: async () => emptySubscriptionStatus as never,
     listSubscriptionOrders: async () => emptySubscriptionOrders as never,
     getPaymentMethods: async () => ({ items: [] }),
+    getBillingOverview: async (opts) => ({ period: { from: opts.from, to: opts.to }, cycles: [] }),
+    getBillingTotalDue: async () => ({ balances: [] }),
+    getBillingPaygBreakdown: async (opts) => ({
+      period: { from: opts.from ?? '', to: opts.to ?? '' },
+      items: [],
+      ...(opts.granularity === 'month' ? { totals: [] } : {}),
+      collectionCompleteness: opts.granularity === 'day' ? 'page' : 'complete',
+      pagination: {
+        page: opts.page ?? 1,
+        pageSize: opts.pageSize ?? 20,
+        totalCount: 0,
+        hasMore: false,
+      },
+    }),
 
     ping: async () => ({ latency: 1, reachable: true, hostname: 'test' }),
     checkVersion: async () => ({ current: '1.0.0', latest: '1.0.0', update_available: false }),

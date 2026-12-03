@@ -119,7 +119,9 @@ describe('workspace limit — table format rendering', () => {
     await runCommand(buildWorkspaceLimit, ['workspace', 'limit', '--format', 'table']);
 
     expect(mockRenderWithInk).toHaveBeenCalledTimes(1);
-    const element = mockRenderWithInk.mock.calls[0][0] as { props: { vm: { current: number; max: number; remaining: number; utilizationPct: number } } };
+    const element = mockRenderWithInk.mock.calls[0][0] as {
+      props: { vm: { current: number; max: number; remaining: number; utilizationPct: number } };
+    };
     expect(element.props.vm.current).toBe(3);
     expect(element.props.vm.max).toBe(10);
     expect(element.props.vm.remaining).toBe(7);

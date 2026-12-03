@@ -27,19 +27,17 @@ import { subscriptionProtocolDiagnostic } from './subscription-diagnostics.js';
 import { DecimalAmount } from '../utils/decimal-amount.js';
 import { tokenPlanFromFrInstances, tokenPlanFromSeatSummary } from './tokenplan-service.js';
 import { isSentinelDate } from '../utils/timestamp.js';
-import { parseTeamCreditValues } from './tokenplan-team.js';
-import { subscriptionObject } from './tokenplan-individual.js';
+import { parseTeamCreditValues, parseTeamSeatTotal } from './tokenplan-team.js';
+import { subscriptionObject, subscriptionTimestamp } from './tokenplan-individual.js';
 
 import type {
   GetSeatSubscriptionSummaryDataInner,
-  GetSubscriptionSummaryDataInner,
   SeatSubscriptionGroupItem,
 } from '../types/api-models.js';
 import type {
   TokenPlanStatusResult,
   TokenPlanPeriod,
   TokenPlanSeatGroup,
-  TokenPlanSeatTotal,
   TokenPlanAutoRenew,
   TokenPlanRenewable,
 } from '../types/tokenplan-subscription.js';
@@ -89,6 +87,7 @@ function quotaFromSeatValues(
 function quotaFromTokenPlan(
   dto: TokenPlan | null | undefined,
   team?: TokenPlanEditionStatus,
+  seatRaw?: GetSeatSubscriptionSummaryResponse,
 ): SubscriptionQuota | null {
   if (!dto || dto.subscribed !== true) return null;
   if (team && team.status !== 'active') return null;
@@ -101,6 +100,20 @@ function quotaFromTokenPlan(
   const legacyQuota = quotaFromValues(dto.totalCredits, dto.remainingCredits);
   const summary = team?.seatSummary;
   if (!summary) return legacyQuota;
+  const rawGroups = (seatRaw?.Data ?? seatRaw)?.SubscriptionGroupList;
+  const windows = Array.isArray(rawGroups)
+    ? rawGroups.map((group) => subscriptionTimestamp(group?.NextCycleFlushTime))
+    : summary.groups.map((group) => group.nextCycleFlushTime);
+  if (
+    windows.length > 1 &&
+    (windows.some((window) => window === null) || new Set(windows).size !== 1)
+  ) {
+    team.diagnostics.push(
+      subscriptionProtocolDiagnostic('GetSeatSubscriptionSummary', 'ConflictingCreditWindows'),
+    );
+    team.completeness = 'partial';
+    return null;
+  }
   const total = summary.total;
   const completeTotal = total !== null && total.totalValue !== null && total.surplusValue !== null;
   const totalQuota = completeTotal ? quotaFromSeatValues([total]) : null;
@@ -261,7 +274,7 @@ export function projectSubscriptionStatus(
     ? legacyTokenPlanDto?.subscribed === true
       ? quotaFromValues(legacyTokenPlanDto.totalCredits, legacyTokenPlanDto.remainingCredits)
       : null
-    : quotaFromTokenPlan(tokenPlanDto, team);
+    : quotaFromTokenPlan(tokenPlanDto, team, seatRaw);
 
   const detailActive = detailDto.activeInstance;
   const legacyPlanName =
@@ -419,14 +432,9 @@ export function projectTokenPlanStatus(
     GetSeatSubscriptionSummaryResponse,
     GetSeatSubscriptionSummaryDataInner
   >(seatSummaryRaw);
-  const subscriptionInner = unwrapDataEnvelope<
-    GetSubscriptionSummaryResponse,
-    GetSubscriptionSummaryDataInner
-  >(subscriptionSummaryRaw);
-
   const period = buildPeriod(seatInner);
   const groups = buildSeatGroups(seatInner, outputDiagnostics);
-  const total = buildSeatTotal(subscriptionInner);
+  const total = parseTeamSeatTotal(subscriptionSummaryRaw, outputDiagnostics);
   const autoRenew = buildAutoRenew(autoRenewalRaw);
   const renewable = buildRenewable(renewableRaw);
 
@@ -480,18 +488,6 @@ function buildSeatGroups(
       },
     ];
   });
-}
-
-function buildSeatTotal(
-  inner: GetSubscriptionSummaryDataInner | undefined,
-): TokenPlanSeatTotal | null {
-  if (!inner) return null;
-  return {
-    seats: inner.TotalCount ?? 0,
-    totalValue: inner.TotalValue ?? '0',
-    surplusValue: inner.TotalSurplusValue ?? '0',
-    unit: 'Credits',
-  };
 }
 
 function buildAutoRenew(

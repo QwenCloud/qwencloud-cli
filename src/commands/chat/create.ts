@@ -105,8 +105,8 @@ function resolveStream(flag: unknown): boolean {
 /**
  * Render a non-streaming chat result.
  * - json: the success envelope (meta + data) for Agent pipelines.
- * - text / table: the assistant's answer followed by a dim meta footer, per
- *   the PRD output examples. Thinking stays hidden unless --thinking is set.
+ * - text / table: the assistant's answer followed by a dim meta footer.
+ *   Thinking appears only when --thinking is set.
  */
 function renderEnvelope(
   envelope: SuccessEnvelope,
@@ -166,8 +166,7 @@ async function runStream(
     }
     if (event.type === 'done') continue;
     if (event.type === 'reasoning' && !revealThinking) continue;
-    // Per the PRD each streamed line carries the *incremental* text under
-    // `delta`; concatenating deltas in order reproduces the full answer.
+    // Concatenating the incremental `delta` values in order reconstructs the answer.
     const delta = event.type === 'reasoning' ? event.reasoning : event.content;
     if (delta === undefined || delta.length === 0) continue;
     if (event.type === 'content') sawContent = true;

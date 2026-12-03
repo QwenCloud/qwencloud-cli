@@ -6,6 +6,8 @@ import {
   RequestTimeoutError,
   ResponseParseError,
 } from '../../src/api/base-client.js';
+import { createApiClient } from '../../src/api/api-client.js';
+import { API_TOKENPLAN_SOLO_QUOTA_CONFIG } from '../../src/types/api-routes.js';
 
 const { resolveCredentials } = vi.hoisted(() => ({
   resolveCredentials: vi.fn(() => ({
@@ -178,6 +180,59 @@ describe('Base transport derived authorization and request lifecycle', () => {
 
     expect(caught).toBeInstanceOf(ResponseParseError);
     expect(isResponseParseError(caught)).toBe(true);
+  });
+
+  it('retries a broken successful response body once through the real transport', async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new TypeError('Mock body terminated'));
+      },
+    });
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response(stream, { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            code: '200',
+            successResponse: true,
+            data: {
+              success: true,
+              DataV2: {
+                ret: ['SUCCESS::OK'],
+                data: { code: 'SUCCESS', success: true, data: { marker: 'recovered' } },
+              },
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+    vi.stubGlobal('fetch', fetch);
+    const result = await createApiClient({
+      baseClient: createBaseClient(),
+      timeoutMs: 1000,
+    }).callCsDataApi({
+      api: API_TOKENPLAN_SOLO_QUOTA_CONFIG,
+      authMode: 'none',
+      parse: (raw) => raw,
+    });
+    expect(result).toEqual({ code: 'SUCCESS', success: true, data: { marker: 'recovered' } });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry a complete response containing malformed JSON', async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(new Response('{', { status: 200 }));
+    vi.stubGlobal('fetch', fetch);
+    await expect(
+      createApiClient({ baseClient: createBaseClient(), timeoutMs: 1000 }).callCsDataApi({
+        api: API_TOKENPLAN_SOLO_QUOTA_CONFIG,
+        authMode: 'none',
+        parse: (raw) => raw,
+      }),
+    ).rejects.toBeInstanceOf(ResponseParseError);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it('redacts complete derived and root tokens from HTTP debug output', async () => {

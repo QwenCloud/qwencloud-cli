@@ -74,9 +74,9 @@ describe('withSpinner', () => {
     expect(writeSpy).not.toHaveBeenCalled();
   });
 
-  it('skips spinner when format is json', async () => {
+  it.each(['json', 'text'])('skips spinner when format is %s', async (format) => {
     const workFn = vi.fn().mockResolvedValue({ data: 42 });
-    const result = await withSpinner('Loading', workFn, 'json');
+    const result = await withSpinner('Loading', workFn, format);
 
     expect(result).toEqual({ data: 42 });
     expect(workFn).toHaveBeenCalledOnce();
@@ -88,9 +88,9 @@ describe('withSpinner', () => {
     vi.useFakeTimers();
 
     const frames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
-    const workFn = vi.fn().mockImplementation(
-      () => new Promise(resolve => setTimeout(resolve, 500))
-    );
+    const workFn = vi
+      .fn()
+      .mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 500)));
     const promise = withSpinner('Loading', workFn);
 
     // Initial frame: ⠋

@@ -9,9 +9,8 @@ vi.mock('../../src/api/client.js', () => ({
   createClient: async () => holder.client,
 }));
 
-const { registerVersionCommand, registerUpdateCommand } = await import(
-  '../../src/commands/version.js'
-);
+const { registerVersionCommand, registerUpdateCommand } =
+  await import('../../src/commands/version.js');
 
 const getClient = async () => holder.client as any;
 

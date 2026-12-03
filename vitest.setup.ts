@@ -9,7 +9,8 @@
  * Solution: flush React passive effects before emitting 'readable',
  * ensuring the listener is registered before input is delivered.
  */
-import { vi } from 'vitest';
+import { afterEach, vi } from 'vitest';
+import { cleanup } from 'ink-testing-library';
 import { EventEmitter } from 'events';
 EventEmitter.defaultMaxListeners = 30;
 
@@ -26,6 +27,11 @@ const reconcilerAbsPath =
 const inkReconciler = (await import(reconcilerAbsPath)) as {
   default: { flushPassiveEffects: () => boolean };
 };
+
+afterEach(() => {
+  cleanup();
+  inkReconciler.default.flushPassiveEffects();
+});
 
 vi.mock('ink-testing-library', async (importOriginal) => {
   const mod = (await importOriginal()) as Record<string, unknown>;

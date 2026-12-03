@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeEach, type MockInstance } fr
 import React from 'react';
 import { Text, useApp } from 'ink';
 import { stripVTControlCharacters } from 'node:util';
+import { execFileSync } from 'node:child_process';
 import { renderWithInk, renderInteractive } from '../../src/ui/render.js';
 
 afterEach(() => {
@@ -9,6 +10,36 @@ afterEach(() => {
 });
 
 describe('renderWithInk', () => {
+  it.each([
+    {
+      name: 'fee types',
+      marker: 'mock-fee-code',
+      source: `const { renderBillingFeeTypes } = await import('./src/ui/BillingFeeTypes.tsx');
+        await renderBillingFeeTypes({title:'FEE TYPES',headers:['Code','Name'],rows:[['mock-fee-code','Mock fee']],emptyMessage:'empty',notes:[]});`,
+    },
+    {
+      name: 'PAYG fallback',
+      marker: 'mock-payg-model',
+      source: `const { renderBillingPaygBreakdown } = await import('./src/ui/BillingPaygBreakdown.tsx');
+        await renderBillingPaygBreakdown({title:'PAYG',period:'2026-11',filters:'all',region:'Region: unknown',data:{pagination:{page:1,pageSize:20}},headers:['Model','Amount'],rows:[['mock-payg-model','10.00']],notes:[],emptyMessage:'empty'});`,
+    },
+    {
+      name: 'add-on fallback',
+      marker: 'mock-addon-id',
+      source: `const { renderTokenPlanAddons } = await import('./src/ui/TokenPlanAddons.tsx');
+        await renderTokenPlanAddons({columns:['ID','Amount'],rows:[['mock-addon-id','10.00']],tableRows:[['mock-addon-id','10.00']],parentLines:[],notes:[],empty:'empty',data:{pagination:{page:1,pageSize:20}}});`,
+    },
+  ])('prints the actual $name entry point', ({ source, marker }) => {
+    const output = execFileSync(
+      process.execPath,
+      ['--import', 'tsx', '--input-type=module', '-e', source],
+      { encoding: 'utf8', timeout: 10000, env: { ...process.env, TSX_DISABLE_CACHE: '1' } },
+    );
+    expect(stripVTControlCharacters(output)).toContain(marker);
+    expect(output).not.toContain('\x1b[3J');
+    expect(output).not.toContain('\x1b[?1049h');
+  });
+
   it.each([
     { trailingNewline: true, expected: 'static-content\n\nnext-content\n' },
     { trailingNewline: false, expected: 'static-content\nnext-content\n' },
@@ -142,6 +173,43 @@ describe('renderInteractive', () => {
     }, [app]);
     return <Text>interactive-content</Text>;
   }
+
+  function ResizeRepaintElement() {
+    const app = useApp();
+    React.useEffect(() => {
+      process.stdout.emit('resize');
+      process.stdout.emit('resize');
+      process.stdout.write('CONTROL:\x1b[?25l');
+      process.stdout.write('STALE:\x1b[2J\x1b[3J\x1b[H:FRAME\n');
+      process.stdout.write('FRESH:complete frame\n');
+      process.stdout.emit('resize');
+      process.stdout.write('SECOND:complete frame\n');
+      const timer = setImmediate(() => app.exit());
+      return () => clearImmediate(timer);
+    }, [app]);
+    return <Text>resize-repaint</Text>;
+  }
+
+  it.each([
+    { enabled: true, altScreen: true, resets: true },
+    { enabled: false, altScreen: true, resets: false },
+    { enabled: true, altScreen: false, resets: false },
+  ])('repaints only the opted-in alternate canvas: %j', async ({ enabled, altScreen, resets }) => {
+    const listeners = process.stdout.listeners('resize');
+    const write = process.stdout.write;
+    await renderInteractive(<ResizeRepaintElement />, { repaintOnResize: enabled, altScreen });
+    const output = writeSpy.mock.calls.map((call) => String(call[0])).join('');
+    expect(output.includes('\x1b[H\x1b[0J')).toBe(resets);
+    if (resets) {
+      expect(output).not.toContain('STALE:');
+      expect(output).not.toContain('\x1b[3J');
+      expect(output.indexOf('CONTROL:')).toBeLessThan(output.indexOf('\x1b[H\x1b[0J'));
+      expect(output.indexOf('\x1b[H\x1b[0J')).toBeLessThan(output.indexOf('FRESH:'));
+      expect(output.split('\x1b[H\x1b[0J')).toHaveLength(3);
+    }
+    expect(process.stdout.listeners('resize')).toEqual(listeners);
+    expect(process.stdout.write).toBe(write);
+  });
 
   it('alt-screen: writes enter sequence before render and exit sequence after', async () => {
     await renderInteractive(<AutoExitElement />);

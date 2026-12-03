@@ -184,9 +184,10 @@ export function createBaseClient(opts?: BaseClientOptions): BaseClient {
         let data: T;
         try {
           data = (await response.json()) as T;
-        } catch {
+        } catch (error) {
           checkSignal();
-          throw new ResponseParseError();
+          if (error instanceof SyntaxError) throw new ResponseParseError();
+          throw error;
         }
         checkSignal();
 

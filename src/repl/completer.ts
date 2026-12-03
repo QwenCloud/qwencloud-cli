@@ -43,10 +43,19 @@ export const SUBCOMMANDS: Record<string, string[]> = {
   audio: ['speech', 'transcribe'],
   task: ['get'],
   usage: ['summary', 'free-tier', 'payg', 'breakdown', 'logs'],
-  billing: ['limit', 'breakdown', 'summary', 'payment-method'],
+  billing: [
+    'overview',
+    'total-due',
+    'payg-breakdown',
+    'limit',
+    'payment-method',
+    'breakdown',
+    'summary',
+  ],
   docs: ['search', 'view'],
   subscription: ['status', 'orders', 'tokenplan'],
-  'subscription tokenplan': ['list', 'status', 'seats'],
+  'subscription tokenplan': ['list', 'status', 'seats', 'addons'],
+  'subscription tokenplan addons': ['list'],
   'billing payment-method': ['bind', 'list'],
   support: ['list', 'view', 'create', 'close', 'reply', 'rate'],
   workspace: ['list', 'limit'],
@@ -152,17 +161,61 @@ export const COMMAND_FLAGS: Record<string, string[]> = {
     '--format',
   ],
   'billing summary': ['--from', '--to', '--charge-type', '--format'],
+  'billing overview': ['--from', '--to', '--charge-type', '--format'],
+  'billing total-due': ['--format'],
+  'billing payg-breakdown': [
+    '--granularity',
+    '--from',
+    '--to',
+    '--service',
+    '--model',
+    '--api-key-id',
+    '--workspace-id',
+    '--fee-type',
+    '--list-filter-values',
+    '--production-step',
+    '--page',
+    '--page-size',
+    '--format',
+  ],
   'billing payment-method': [],
   'billing payment-method bind': ['--format'],
   'billing payment-method list': ['--format'],
   'docs search': ['--limit', '--page', '--language', '--view', '--format'],
   'docs view': ['--format'],
   'subscription status': ['--plan', '--format'],
-  'subscription orders': ['--from', '--to', '--type', '--page', '--page-size', '--format'],
+  'subscription orders': [
+    '--from',
+    '--to',
+    '--type',
+    '--order-id',
+    '--payment-status',
+    '--detail',
+    '--page',
+    '--page-size',
+    '--format',
+  ],
   'subscription tokenplan': [],
   'subscription tokenplan list': ['--edition', '--billing-cycle', '--include-models', '--format'],
   'subscription tokenplan status': ['--edition', '--format'],
-  'subscription tokenplan seats': ['--spec-type', '--page', '--page-size', '--format'],
+  'subscription tokenplan seats': [
+    '--seat-type',
+    '--status',
+    '--assignment',
+    '--member-id',
+    '--page',
+    '--page-size',
+    '--format',
+  ],
+  'subscription tokenplan addons': [],
+  'subscription tokenplan addons list': [
+    '--edition',
+    '--status',
+    '--addon-id',
+    '--page',
+    '--page-size',
+    '--format',
+  ],
   'support list': ['--page', '--page-size', '--format'],
   'support view': ['--format'],
   'support create': ['--list-categories', '--category-id', '--description', '--format'],
@@ -197,20 +250,32 @@ export const FLAG_VALUES: Record<string, string[]> = {
   '--input': ['text', 'image', 'audio', 'video'],
   '--output': ['text', 'image', 'audio', 'video'],
   '--charge-type': ['all', 'subscription', 'payg'],
-  '--group-by': ['model', 'api-key', 'workspace', 'workflow-type'],
   '--language': ['en', 'zh'],
   '--plan': ['token', 'coding'],
   '--source': ['official', 'custom'],
   '--status': ['0', '2xx', '4xx', '5xx'],
-  '--type': ['purchase', 'renew', 'upgrade'],
+  '--type': ['purchase', 'renew', 'upgrade', 'refund'],
   '--edition': ['individual', 'team', 'all'],
   '--billing-cycle': ['monthly', 'quarterly', 'yearly'],
-  '--spec-type': ['pro', 'standard'],
+  '--seat-type': ['standard', 'pro', 'max'],
+  '--assignment': ['assigned', 'unassigned'],
+  '--payment-status': ['paid', 'unpaid', 'canceled'],
   '--response-format': ['url', 'b64'],
 };
 
 /** Per-command flag value overrides (takes precedence over FLAG_VALUES). */
 export const COMMAND_FLAG_VALUES: Record<string, Record<string, string[]>> = {
+  'subscription tokenplan seats': {
+    '--status': ['active', 'expired', 'refunded', 'all'],
+  },
+  'billing payg-breakdown': {
+    '--list-filter-values': ['service', 'model', 'api-key', 'production-step', 'fee-type'],
+    '--granularity': ['day', 'month'],
+  },
+  'subscription tokenplan addons list': {
+    '--edition': ['individual', 'team'],
+    '--status': ['all'],
+  },
   'billing breakdown': {
     '--group-by': ['model', 'api-key'],
     '--granularity': ['day', 'month'],
@@ -221,7 +286,19 @@ export const COMMAND_FLAG_VALUES: Record<string, Record<string, string[]>> = {
 };
 
 /** Resolve flag values with command-specific overrides. */
-function getFlagValues(cmdKey: string, flag: string): string[] | undefined {
+function getFlagValues(cmdKey: string, flag: string, tokens: string[] = []): string[] | undefined {
+  if (cmdKey === 'subscription tokenplan addons list' && flag === '--status') {
+    let edition: string | undefined;
+    for (let index = 0; index < tokens.length; index++) {
+      if (tokens[index] === '--edition') edition = tokens[index + 1];
+      else if (tokens[index].startsWith('--edition=')) edition = tokens[index].slice(10);
+    }
+    return edition === 'team'
+      ? ['active', 'expired', 'refunded', 'all']
+      : edition === 'individual'
+        ? ['active', 'all']
+        : ['all'];
+  }
   return COMMAND_FLAG_VALUES[cmdKey]?.[flag] ?? FLAG_VALUES[flag];
 }
 
@@ -258,145 +335,32 @@ export function fuzzyFilter(candidates: string[], partial: string): string[] {
  */
 export function tabCompleter(line: string): [string[], string] {
   const trimmed = line.trimStart();
-  const tokens = trimmed ? trimmed.split(/\s+/) : [];
   const endsWithSpace = /\s$/.test(line);
-
-  if (tokens.length === 0) return [TOP_COMMANDS, ''];
-
-  if (tokens.length === 1 && !endsWithSpace) {
+  const tokens = trimmed.trimEnd() ? trimmed.trimEnd().split(/\s+/) : [];
+  if (!tokens.length) return [TOP_COMMANDS, ''];
+  if (tokens.length === 1 && !endsWithSpace)
     return [fuzzyFilter(TOP_COMMANDS, tokens[0]), tokens[0]];
+  if (!TOP_COMMANDS.includes(tokens[0])) return [[], ''];
+  const partial = endsWithSpace ? '' : tokens[tokens.length - 1];
+  const completeCount = tokens.length - (endsWithSpace ? 0 : 1);
+  let key = tokens[0];
+  let depth = 1;
+  while (depth < completeCount && SUBCOMMANDS[key]?.includes(tokens[depth])) {
+    key += ` ${tokens[depth]}`;
+    depth += 1;
   }
-
-  const cmd = tokens[0];
-  const subs = SUBCOMMANDS[cmd];
-  const ownFlags = COMMAND_FLAGS[cmd] ?? [];
-
-  // Commands without subcommands (doctor, version, etc.)
-  if (!subs) {
-    if (TOP_COMMANDS.includes(cmd)) {
-      const topFlags = [...(COMMAND_FLAGS[cmd] ?? []), HELP_FLAG];
-      const completedTokens = endsWithSpace ? tokens.slice(1) : tokens.slice(1, -1);
-      const usedFlags = new Set(completedTokens.filter((t) => t.startsWith('--')));
-      const remainingFlags = topFlags.filter((f) => !usedFlags.has(f));
-      if (endsWithSpace) {
-        const prevToken = tokens[tokens.length - 2];
-        const knownValues = FLAG_VALUES[prevToken];
-        if (knownValues) return [knownValues, ''];
-        return [remainingFlags, ''];
-      }
-      if (tokens.length >= 2 && !endsWithSpace) {
-        const partial = tokens[tokens.length - 1];
-        const prevToken = tokens.length >= 3 ? tokens[tokens.length - 2] : null;
-        if (prevToken) {
-          const knownValues = FLAG_VALUES[prevToken];
-          if (knownValues) return [fuzzyFilter(knownValues, partial), partial];
-        }
-        return [fuzzyFilter(remainingFlags, partial), partial];
-      }
-    }
-    return [[], ''];
-  }
-
-  // After "<top> " (trailing space) the split produces ['<top>', ''] so
-  // length=2 with endsWithSpace=true. Suggest subcommands + own flags + --help.
-  if (tokens.length === 2 && endsWithSpace) {
-    return [[...subs, ...ownFlags, HELP_FLAG], ''];
-  }
-
-  if (tokens.length === 2 && !endsWithSpace) {
-    return [fuzzyFilter([...subs, ...ownFlags, HELP_FLAG], tokens[1]), tokens[1]];
-  }
-
-  const sub = tokens[1];
-
-  // tokens[1] is not a known subcommand. If the command has its own flags,
-  // treat the tail as direct flag completion at the command level.
-  if (!subs.includes(sub)) {
-    if (ownFlags.length === 0) return [[], ''];
-
-    const availableFlags = [...ownFlags, HELP_FLAG];
-    const completedTokens = endsWithSpace ? tokens.slice(1) : tokens.slice(1, -1);
-    const usedFlags = new Set(completedTokens.filter((t) => t.startsWith('--')));
-    const remainingFlags = availableFlags.filter((f) => !usedFlags.has(f));
-
-    if (endsWithSpace) {
-      const prevToken = tokens[tokens.length - 2];
-      const knownValues = getFlagValues(cmd, prevToken);
-      if (knownValues) return [knownValues, ''];
-      return [remainingFlags, ''];
-    }
-
-    const partial = tokens[tokens.length - 1];
-    const prevToken = tokens.length >= 3 ? tokens[tokens.length - 2] : null;
-    if (prevToken) {
-      const knownValues = getFlagValues(cmd, prevToken);
-      if (knownValues) return [fuzzyFilter(knownValues, partial), partial];
-    }
-    return [fuzzyFilter(remainingFlags, partial), partial];
-  }
-
-  // 3-level subcommand support: e.g. `subscription tokenplan status`.
-  const subSubKey = `${cmd} ${sub}`;
-  const subSubs = SUBCOMMANDS[subSubKey];
-  if (subSubs) {
-    if (tokens.length === 3 && endsWithSpace) {
-      return [[...subSubs, HELP_FLAG], ''];
-    }
-    if (tokens.length === 3 && !endsWithSpace) {
-      return [fuzzyFilter([...subSubs, HELP_FLAG], tokens[2]), tokens[2]];
-    }
-
-    const subsub = tokens[2];
-    if (!subSubs.includes(subsub)) return [[], ''];
-
-    const flagKey3 = `${cmd} ${sub} ${subsub}`;
-    const availableFlags3 = [...(COMMAND_FLAGS[flagKey3] ?? []), HELP_FLAG];
-    const completedTokens3 = endsWithSpace ? tokens.slice(3) : tokens.slice(3, -1);
-    const usedFlags3 = new Set(completedTokens3.filter((t) => t.startsWith('--')));
-    const remainingFlags3 = availableFlags3.filter((f) => !usedFlags3.has(f));
-
-    if (endsWithSpace) {
-      const prevToken3 = tokens[tokens.length - 2];
-      const knownValues3 = FLAG_VALUES[prevToken3];
-      if (knownValues3) return [knownValues3, ''];
-      return [remainingFlags3, ''];
-    }
-
-    const partial3 = tokens[tokens.length - 1];
-    const prev3 = tokens.length >= 4 ? tokens[tokens.length - 2] : null;
-    if (prev3) {
-      const knownValues3 = FLAG_VALUES[prev3];
-      if (knownValues3) return [fuzzyFilter(knownValues3, partial3), partial3];
-    }
-    return [fuzzyFilter(remainingFlags3, partial3), partial3];
-  }
-
-  const flagKey = `${cmd} ${sub}`;
-  const availableFlags = [...(COMMAND_FLAGS[flagKey] ?? []), HELP_FLAG];
-
-  const completedTokens = endsWithSpace ? tokens.slice(2) : tokens.slice(2, -1);
-  const usedFlags = new Set(completedTokens.filter((t) => t.startsWith('--')));
-  const remainingFlags = availableFlags.filter((f) => !usedFlags.has(f));
-
-  if (endsWithSpace) {
-    // After trailing space, the last *typed* token is at len-2 (the empty
-    // string at len-1 came from split on the space). Use it to detect whether
-    // we should suggest values for a flag that takes an enumerated argument.
-    const prevToken = tokens[tokens.length - 2];
-    const knownValues = getFlagValues(flagKey, prevToken);
-    if (knownValues) return [knownValues, ''];
-    return [remainingFlags, ''];
-  }
-
-  const partial = tokens[tokens.length - 1];
-  const prevToken = tokens.length >= 3 ? tokens[tokens.length - 2] : null;
-
-  if (prevToken) {
-    const knownValues = getFlagValues(flagKey, prevToken);
-    if (knownValues) return [fuzzyFilter(knownValues, partial), partial];
-  }
-
-  return [fuzzyFilter(remainingFlags, partial), partial];
+  const ownFlags = COMMAND_FLAGS[key] ?? [];
+  const subs = SUBCOMMANDS[key];
+  if (subs && depth < completeCount && !tokens[depth].startsWith('--') && !ownFlags.length)
+    return [[], partial];
+  const previous = endsWithSpace ? tokens[tokens.length - 1] : tokens[tokens.length - 2];
+  const values = getFlagValues(key, previous, tokens);
+  if (values) return [fuzzyFilter(values, partial), partial];
+  const used = new Set(
+    tokens.slice(depth, completeCount).filter((token) => token.startsWith('--')),
+  );
+  const candidates = [...(subs ?? []), ...ownFlags, HELP_FLAG].filter((flag) => !used.has(flag));
+  return [fuzzyFilter(candidates, partial), partial];
 }
 
 // ── Ghost text ────────────────────────────────────────────────────────
@@ -413,74 +377,7 @@ export function getGhostSuffix(line: string): string {
 
   if (tokens.length === 0 || endsWithSpace) return '';
 
-  let candidates: string[];
-  let partial: string;
-
-  if (tokens.length === 1) {
-    candidates = TOP_COMMANDS;
-    partial = tokens[0];
-  } else {
-    const cmd = tokens[0];
-    const subs = SUBCOMMANDS[cmd];
-    if (!subs) {
-      if (tokens.length >= 2) {
-        const topFlags = [...(COMMAND_FLAGS[cmd] ?? []), HELP_FLAG];
-        const prevToken = tokens[tokens.length - 2];
-        partial = tokens[tokens.length - 1];
-        const knownValues = FLAG_VALUES[prevToken];
-        if (knownValues) {
-          candidates = knownValues;
-        } else {
-          const usedFlags = new Set(tokens.slice(1, -1).filter((t) => t.startsWith('--')));
-          candidates = topFlags.filter((f) => !usedFlags.has(f));
-        }
-      } else {
-        return '';
-      }
-    } else if (tokens.length === 2) {
-      candidates = [...subs, HELP_FLAG];
-      partial = tokens[1];
-    } else {
-      const sub = tokens[1];
-      if (!subs.includes(sub)) return '';
-
-      const subSubKey = `${cmd} ${sub}`;
-      const subSubs = SUBCOMMANDS[subSubKey];
-      if (subSubs) {
-        if (tokens.length === 3) {
-          candidates = [...subSubs, HELP_FLAG];
-          partial = tokens[2];
-        } else {
-          const subsub = tokens[2];
-          if (!subSubs.includes(subsub)) return '';
-          const flagKey3 = `${cmd} ${sub} ${subsub}`;
-          const avail3 = [...(COMMAND_FLAGS[flagKey3] ?? []), HELP_FLAG];
-          const prevToken3 = tokens[tokens.length - 2];
-          partial = tokens[tokens.length - 1];
-          const knownValues3 = FLAG_VALUES[prevToken3];
-          if (knownValues3) {
-            candidates = knownValues3;
-          } else {
-            const usedFlags3 = new Set(tokens.slice(3, -1).filter((t) => t.startsWith('--')));
-            candidates = avail3.filter((f) => !usedFlags3.has(f));
-          }
-        }
-      } else {
-        const flagKey = `${cmd} ${sub}`;
-        const avail = [...(COMMAND_FLAGS[flagKey] ?? []), HELP_FLAG];
-        const prevToken = tokens[tokens.length - 2];
-        partial = tokens[tokens.length - 1];
-
-        const knownValues = getFlagValues(flagKey, prevToken);
-        if (knownValues) {
-          candidates = knownValues;
-        } else {
-          const usedFlags = new Set(tokens.slice(2, -1).filter((t) => t.startsWith('--')));
-          candidates = avail.filter((f) => !usedFlags.has(f));
-        }
-      }
-    }
-  }
+  const [candidates, partial] = tabCompleter(line);
 
   if (!partial) return '';
 

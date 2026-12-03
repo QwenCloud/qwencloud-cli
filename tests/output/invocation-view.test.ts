@@ -59,7 +59,9 @@ describe('invocation view helpers', () => {
 
     expect(view.body).toContain('Video generation task submitted');
     expect(view.body).toContain('task_id task-42 · status PENDING');
-    expect(view.body).toContain('Run `qwencloud task get task-42` to check progress; downloadable when complete');
+    expect(view.body).toContain(
+      'Run `qwencloud task get task-42` to check progress; downloadable when complete',
+    );
   });
 
   it('renders local media paths, remote URLs, expiry, and extra details', () => {

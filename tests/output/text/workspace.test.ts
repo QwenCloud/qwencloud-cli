@@ -108,7 +108,9 @@ describe('renderTextWorkspaceLimit', () => {
   });
 
   it('renders fully utilized values', () => {
-    renderTextWorkspaceLimit(makeLimitVm({ current: 10, max: 10, remaining: 0, utilizationPct: 100 }));
+    renderTextWorkspaceLimit(
+      makeLimitVm({ current: 10, max: 10, remaining: 0, utilizationPct: 100 }),
+    );
     const calls = (console.log as ReturnType<typeof vi.fn>).mock.calls.flat();
     expect(calls.some((c: string) => c.includes('Current') && c.includes('10'))).toBe(true);
     expect(calls.some((c: string) => c.includes('Maximum') && c.includes('10'))).toBe(true);

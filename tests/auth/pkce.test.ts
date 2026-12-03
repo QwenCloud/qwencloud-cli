@@ -105,7 +105,9 @@ describe('selectAuthMode', () => {
 
   // PK-SAM-04
   it('honours envOverride=device-flow', () => {
-    expect(selectAuthMode({ isInteractiveTty: true, envOverride: 'device-flow' })).toBe('device-flow');
+    expect(selectAuthMode({ isInteractiveTty: true, envOverride: 'device-flow' })).toBe(
+      'device-flow',
+    );
   });
 
   // PK-SAM-05

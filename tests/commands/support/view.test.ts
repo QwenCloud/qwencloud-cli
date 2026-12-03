@@ -322,7 +322,13 @@ describe('support view — truncation notice', () => {
       },
     } as unknown as Partial<ApiClient>);
 
-    const r = await runCommand(buildSupportView, ['support', 'view', '130000001', '--format', 'text']);
+    const r = await runCommand(buildSupportView, [
+      'support',
+      'view',
+      '130000001',
+      '--format',
+      'text',
+    ]);
 
     expect(r.stdout).toContain('Showing latest 100 messages');
   });

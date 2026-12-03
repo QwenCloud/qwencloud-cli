@@ -7,10 +7,7 @@ import { render } from 'ink-testing-library';
 import stripAnsi from 'strip-ansi';
 import { SubscriptionOrdersInk } from '../../src/ui/SubscriptionOrders.js';
 import { buildSubscriptionOrdersViewModel } from '../../src/view-models/subscription/index.js';
-import type {
-  SubscriptionOrders,
-  SubscriptionOrder,
-} from '../../src/types/subscription.js';
+import type { SubscriptionOrders, SubscriptionOrder } from '../../src/types/subscription.js';
 
 const ctx = { currency: 'USD', locale: 'en-US', columns: 100 };
 
@@ -43,8 +40,10 @@ function makeOrders(rows: SubscriptionOrder[], total = rows.length): Subscriptio
 describe('SubscriptionOrders (rendered)', () => {
   it('renders one visible row per order with id and amount', () => {
     const vm = buildSubscriptionOrdersViewModel(
-      makeOrders([makeOrder({ orderId: 'ORD-A' }), makeOrder({ orderId: 'ORD-B', amount: '99.00' })]),
-      [],
+      makeOrders([
+        makeOrder({ orderId: 'ORD-A' }),
+        makeOrder({ orderId: 'ORD-B', amount: '99.00' }),
+      ]),
       ctx,
     );
     const out = frame(<SubscriptionOrdersInk vm={vm} />);
@@ -73,7 +72,7 @@ describe('SubscriptionOrders (rendered)', () => {
     expect(out).toContain('ORD-OK');
     expect(out).toContain('ORD-BAD');
     // Some visual indicator (asterisk/exclamation/text) flags the bad row.
-    expect(out).toMatch(/ORD-BAD.*[!*⚠]|detail|error/i);
+    expect(out).toContain('Status: completed (!)');
   });
 
   it('renders pagination summary line', () => {

@@ -42,13 +42,45 @@ function makeApiModelItem(overrides: Partial<ApiModelItem> = {}): ApiModelItem {
     LatestOnlineAt: '2026-05-01T00:00:00Z',
     InferenceMetadata: { RequestModality: ['Text'], ResponseModality: ['Text'] },
     Capabilities: [],
-    Prices: [{ Type: 'text_input_token', PriceUnit: 'Per 1M tokens', Price: '0.8', PriceName: 'Input' }],
+    Prices: [
+      { Type: 'text_input_token', PriceUnit: 'Per 1M tokens', Price: '0.8', PriceName: 'Input' },
+    ],
     ModelInfo: { ContextWindow: 131072, MaxInputTokens: 130048, MaxOutputTokens: 8192 },
     ContextWindow: 131072,
     MaxInputTokens: 130048,
     MaxOutputTokens: 8192,
-    QpmInfo: { ModelDefault: { UsageLimitField: 'total_tokens', CountLimit: 500, Type: 'model-default', UsageLimit: 2000000, CountLimitPeriod: 60, UsageLimitPeriod: 60 } },
-    Supports: { Sft: false, App: true, Dpo: false, WorkflowText: true, CheckpointImport: false, WorkflowMultimodal: false, Cpt: false, Inference: true, Workflow: true, Deploy: false, SelfServiceLimitIncrease: false, Experience: true, SellingByQpm: false, AppV1: true, ExperienceUpcoming: false, AppV2: true, DisplayQpmLimit: true, Tokenizer: true, Eval: true, FineTune: false },
+    QpmInfo: {
+      ModelDefault: {
+        UsageLimitField: 'total_tokens',
+        CountLimit: 500,
+        Type: 'model-default',
+        UsageLimit: 2000000,
+        CountLimitPeriod: 60,
+        UsageLimitPeriod: 60,
+      },
+    },
+    Supports: {
+      Sft: false,
+      App: true,
+      Dpo: false,
+      WorkflowText: true,
+      CheckpointImport: false,
+      WorkflowMultimodal: false,
+      Cpt: false,
+      Inference: true,
+      Workflow: true,
+      Deploy: false,
+      SelfServiceLimitIncrease: false,
+      Experience: true,
+      SellingByQpm: false,
+      AppV1: true,
+      ExperienceUpcoming: false,
+      AppV2: true,
+      DisplayQpmLimit: true,
+      Tokenizer: true,
+      Eval: true,
+      FineTune: false,
+    },
     Permissions: { Inference: true },
     Features: ['cache'],
     Tags: ['llm', 'text'],
@@ -62,7 +94,9 @@ function makeApiModelItem(overrides: Partial<ApiModelItem> = {}): ApiModelItem {
 
 function makeCachedFetcher() {
   const mock = {
-    getOrFetch: vi.fn(async (_key: string, _ttl: number, fetcher: () => Promise<unknown>) => fetcher()),
+    getOrFetch: vi.fn(async (_key: string, _ttl: number, fetcher: () => Promise<unknown>) =>
+      fetcher(),
+    ),
     invalidate: vi.fn(),
   };
   return mock as unknown as CachedFetcher & typeof mock;
@@ -167,8 +201,14 @@ describe('ModelsService', () => {
     });
 
     it('filters by input modality when specified', async () => {
-      const textModel = makeApiModelItem({ Model: 'qwen-plus', InferenceMetadata: { RequestModality: ['Text'], ResponseModality: ['Text'] } });
-      const imageModel = makeApiModelItem({ Model: 'qwen-vl', InferenceMetadata: { RequestModality: ['Text', 'Image'], ResponseModality: ['Text'] } });
+      const textModel = makeApiModelItem({
+        Model: 'qwen-plus',
+        InferenceMetadata: { RequestModality: ['Text'], ResponseModality: ['Text'] },
+      });
+      const imageModel = makeApiModelItem({
+        Model: 'qwen-vl',
+        InferenceMetadata: { RequestModality: ['Text', 'Image'], ResponseModality: ['Text'] },
+      });
       apiClient.callFlatApi.mockResolvedValue({ Data: [{ Items: [textModel, imageModel] }] });
       freetierService.fetchModelMapping.mockResolvedValue({});
 
@@ -252,12 +292,12 @@ describe('ModelsService', () => {
     });
 
     it('throws when model is not found anywhere', async () => {
-      apiClient.callFlatApi
-        .mockResolvedValueOnce({ Data: [] })
-        .mockResolvedValueOnce({ Data: [] });
+      apiClient.callFlatApi.mockResolvedValueOnce({ Data: [] }).mockResolvedValueOnce({ Data: [] });
       freetierService.fetchModelMapping.mockResolvedValue({});
 
-      await expect(service.getModel('nonexistent')).rejects.toThrow("Model 'nonexistent' not found");
+      await expect(service.getModel('nonexistent')).rejects.toThrow(
+        "Model 'nonexistent' not found",
+      );
     });
 
     it('resolves free-tier quota for model with mapping', async () => {
@@ -265,7 +305,14 @@ describe('ModelsService', () => {
       apiClient.callFlatApi.mockResolvedValue({ Data: [{ Items: [item] }] });
       freetierService.fetchModelMapping.mockResolvedValue({ 'qwen-plus': 'tpl-qwen-plus' });
       freetierService.peekCachedQuota.mockReturnValue(undefined);
-      const quota: FreeTierQuota = { remaining: 500000, total: 1000000, unit: 'tokens', used_pct: 50, status: 'valid', resetDate: null };
+      const quota: FreeTierQuota = {
+        remaining: 500000,
+        total: 1000000,
+        unit: 'tokens',
+        used_pct: 50,
+        status: 'valid',
+        resetDate: null,
+      };
       freetierService.fetchFreeTierQuotas.mockResolvedValue(new Map([['tpl-qwen-plus', quota]]));
 
       const detail = await service.getModel('qwen-plus');
@@ -296,7 +343,9 @@ describe('ModelsService', () => {
     });
 
     it('returns null for unresolved model ids', async () => {
-      apiClient.callFlatApi.mockResolvedValue({ Data: [{ Items: [makeApiModelItem({ Model: 'qwen-plus' })] }] });
+      apiClient.callFlatApi.mockResolvedValue({
+        Data: [{ Items: [makeApiModelItem({ Model: 'qwen-plus' })] }],
+      });
       freetierService.fetchModelMapping.mockResolvedValue({});
 
       const results = await service.getModels(['qwen-plus', 'nonexistent']);
@@ -316,11 +365,20 @@ describe('ModelsService', () => {
       const item = makeApiModelItem({ Model: 'qwen-plus' });
       apiClient.callFlatApi.mockResolvedValue({ Data: [{ Items: [item] }] });
       freetierService.fetchModelMapping.mockResolvedValue({ 'qwen-plus': 'tpl-plus' });
-      const quota: FreeTierQuota = { remaining: 800000, total: 1000000, unit: 'tokens', used_pct: 20, status: 'valid', resetDate: null };
+      const quota: FreeTierQuota = {
+        remaining: 800000,
+        total: 1000000,
+        unit: 'tokens',
+        used_pct: 20,
+        status: 'valid',
+        resetDate: null,
+      };
       freetierService.fetchFreeTierQuotas.mockResolvedValue(new Map([['tpl-plus', quota]]));
       // After rememberQuota is called, peekCachedQuota should return the stored value
       const storedQuotas = new Map<string, FreeTierQuota | null>();
-      freetierService.rememberQuota.mockImplementation((code: string, q: FreeTierQuota | null) => { storedQuotas.set(code, q); });
+      freetierService.rememberQuota.mockImplementation((code: string, q: FreeTierQuota | null) => {
+        storedQuotas.set(code, q);
+      });
       freetierService.peekCachedQuota.mockImplementation((code: string) => storedQuotas.get(code));
 
       const results = await service.getModels(['qwen-plus']);
@@ -333,7 +391,14 @@ describe('ModelsService', () => {
       const item = makeApiModelItem({ Model: 'qwen-plus' });
       apiClient.callFlatApi.mockResolvedValue({ Data: [{ Items: [item] }] });
       freetierService.fetchModelMapping.mockResolvedValue({ 'qwen-plus': 'tpl-plus' });
-      const cachedQuota: FreeTierQuota = { remaining: 100, total: 200, unit: 'tokens', used_pct: 50, status: 'valid', resetDate: null };
+      const cachedQuota: FreeTierQuota = {
+        remaining: 100,
+        total: 200,
+        unit: 'tokens',
+        used_pct: 50,
+        status: 'valid',
+        resetDate: null,
+      };
       freetierService.peekCachedQuota.mockReturnValue(cachedQuota);
 
       await service.getModels(['qwen-plus']);
@@ -355,7 +420,10 @@ describe('ModelsService', () => {
       const items = [
         makeApiModelItem({ Model: 'qwen-plus' }),
         makeApiModelItem({ Model: 'qwen-max' }),
-        makeApiModelItem({ Model: 'wan2.6-t2i', InferenceMetadata: { RequestModality: ['Text'], ResponseModality: ['Image'] } }),
+        makeApiModelItem({
+          Model: 'wan2.6-t2i',
+          InferenceMetadata: { RequestModality: ['Text'], ResponseModality: ['Image'] },
+        }),
       ];
       apiClient.callFlatApi.mockResolvedValue({ Data: [{ Items: items }] });
 
@@ -386,7 +454,13 @@ describe('ModelsService', () => {
     });
 
     it('matches against description and tags', async () => {
-      const items = [makeApiModelItem({ Model: 'model-a', Tags: ['reasoning', 'math'], Description: 'Advanced reasoning model' })];
+      const items = [
+        makeApiModelItem({
+          Model: 'model-a',
+          Tags: ['reasoning', 'math'],
+          Description: 'Advanced reasoning model',
+        }),
+      ];
       apiClient.callFlatApi.mockResolvedValue({ Data: [{ Items: items }] });
 
       const result = await service.searchModels('reasoning');
@@ -397,8 +471,14 @@ describe('ModelsService', () => {
 
     it('matches against modality types', async () => {
       const items = [
-        makeApiModelItem({ Model: 'text-model', InferenceMetadata: { RequestModality: ['Text'], ResponseModality: ['Text'] } }),
-        makeApiModelItem({ Model: 'image-model', InferenceMetadata: { RequestModality: ['Text', 'Image'], ResponseModality: ['Image'] } }),
+        makeApiModelItem({
+          Model: 'text-model',
+          InferenceMetadata: { RequestModality: ['Text'], ResponseModality: ['Text'] },
+        }),
+        makeApiModelItem({
+          Model: 'image-model',
+          InferenceMetadata: { RequestModality: ['Text', 'Image'], ResponseModality: ['Image'] },
+        }),
       ];
       apiClient.callFlatApi.mockResolvedValue({ Data: [{ Items: items }] });
 
@@ -416,7 +496,12 @@ describe('ModelsService', () => {
   describe('fetchQuotasForModels', () => {
     it('delegates to freetierService.fetchQuotasForModels', async () => {
       const models = [
-        { id: 'qwen-plus', modality: { input: ['text' as const], output: ['text' as const] }, can_try: true, free_tier: { mode: 'standard' as const, quota: null } },
+        {
+          id: 'qwen-plus',
+          modality: { input: ['text' as const], output: ['text' as const] },
+          can_try: true,
+          free_tier: { mode: 'standard' as const, quota: null },
+        },
       ];
       freetierService.fetchQuotasForModels.mockResolvedValue(models);
 

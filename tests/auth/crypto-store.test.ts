@@ -73,9 +73,9 @@ describe('isEncryptedEnvelope', () => {
 
   it('returns false when required fields are missing', () => {
     expect(isEncryptedEnvelope(JSON.stringify({ version: 1, salt: 'a', nonce: 'b' }))).toBe(false);
-    expect(
-      isEncryptedEnvelope(JSON.stringify({ version: 1, salt: 'a', ciphertext: 'c' })),
-    ).toBe(false);
+    expect(isEncryptedEnvelope(JSON.stringify({ version: 1, salt: 'a', ciphertext: 'c' }))).toBe(
+      false,
+    );
   });
 
   it('returns false for null', () => {
@@ -178,7 +178,6 @@ describe('writeEncryptedCredentials / readEncryptedCredentials', () => {
     expect(existsSync(filePath + '.tmp')).toBe(false);
   });
 });
-
 // ── writePlaintextCredentials ──────────────────────────────────────
 describe('writePlaintextCredentials', () => {
   it('writes a JSON file readable as plain object', () => {
@@ -215,4 +214,3 @@ describe('writePlaintextCredentials', () => {
     expect(existsSync(filePath + '.tmp')).toBe(false);
   });
 });
-

@@ -172,7 +172,7 @@ describe('buildSubscriptionStatusViewModel', () => {
 
   it('renders a graphical quota bar on wide terminals', () => {
     const vm = buildSubscriptionStatusViewModel(makeStatus(), [], { ...ctx, columns: 120 });
-    expect(vm.quotaBar?.length).toBeGreaterThan(10);
+    expect(vm.quotaBar!.length).toBeGreaterThan(10);
   });
 
   it('replaces the quota section with a placeholder when quota is null', () => {
@@ -271,7 +271,7 @@ describe('buildSubscriptionStatusViewModel', () => {
     expect(vm.creditPackSection?.packs[0].id).toBe('fr-001');
     expect(vm.creditPackSection?.packs[0].remaining).toMatch(/250,000\s*\/\s*1,000,000/);
     expect(vm.creditPackSection?.packs[0].bar).toMatch(/25%/);
-    expect(vm.creditPackSection?.packs[0].expires).toBe('2099-12-31 00:00:00 (UTC)');
+    expect(vm.creditPackSection?.packs[0].expires).toBe('2099-12-31 00:00:00');
     expect(vm.creditPackSection?.packs[1].bar).toMatch(/100%/);
     expect(vm.creditPackSection?.packs[1].expires).toBe('—');
   });
@@ -324,13 +324,44 @@ describe('buildSubscriptionStatusViewModel', () => {
     expect(vm.recentOrdersSection?.orders[0].id).toBe('ord-001');
     expect(vm.recentOrdersSection?.orders[0].type).toBe('purchase');
     expect(vm.recentOrdersSection?.orders[0].typeLabel).toBe('Purchase');
-    expect(vm.recentOrdersSection?.orders[0].date).toBe('2026-04-15 10:00:00 (UTC)');
+    expect(vm.recentOrdersSection?.orders[0].date).toBe('2026-04-15 10:00:00');
     expect(vm.recentOrdersSection?.orders[0].amount).toContain('199.00');
     expect(vm.recentOrdersSection?.orders[0].statusLabel).toBe('Paid');
     expect(vm.recentOrdersSection?.orders[0].statusColor).toBe('green');
     expect(vm.recentOrdersSection?.orders[1].typeLabel).toBe('Renew');
     expect(vm.recentOrdersSection?.orders[1].statusLabel).toBe('Unpaid');
     expect(vm.recentOrdersSection?.orders[1].statusColor).toBe('orange');
+  });
+
+  it('renders unknown recent-order amounts with the established null placeholder', () => {
+    const vm = buildSubscriptionStatusViewModel(
+      makeStatus({
+        recentOrders: [
+          {
+            orderId: 'mock-hidden',
+            orderType: 'purchase',
+            orderTime: '2026-11-01T00:00:00Z',
+            amount: null,
+            status: 'PAID',
+          },
+          {
+            orderId: 'mock-invalid',
+            orderType: 'purchase',
+            orderTime: '2026-11-01T00:01:00Z',
+            amount: null,
+            status: 'PAID',
+          },
+        ],
+      }),
+      [],
+      ctx,
+    );
+    expect(
+      vm.recentOrdersSection?.orders.map((order) => ({ id: order.id, amount: order.amount })),
+    ).toEqual([
+      { id: 'mock-hidden', amount: '—' },
+      { id: 'mock-invalid', amount: '—' },
+    ]);
   });
 
   it('returns null for every multi-region section when only legacy fields are populated', () => {

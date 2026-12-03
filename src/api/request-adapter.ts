@@ -6,6 +6,9 @@ import {
   AUTH_OPTIONAL_PRODUCTS,
   API_PRODUCT_GATEWAY,
   API_ACTION_GATEWAY,
+  API_GATEWAY_CONSOLE_SITES,
+  API_PRODUCT_MODEL_STUDIO_REGIONAL,
+  API_ACTION_GENERATE_CLI_ACCESS_TOKEN,
 } from '../types/api-routes.js';
 import { site } from '../site.js';
 
@@ -25,6 +28,7 @@ export interface AdapterOptions {
   gatewayData?: Record<string, unknown>;
   cornerstoneParam?: Record<string, unknown>;
   authOptional?: boolean;
+  region?: string;
 }
 
 export interface AdapterResult {
@@ -127,6 +131,16 @@ function resolveAuthMode(opts: AdapterOptions): 'required' | 'optional' {
 }
 
 export function buildRequest(routeType: RouteType, opts: AdapterOptions): AdapterResult {
+  if (
+    opts.region !== undefined &&
+    (routeType === 'B'
+      ? !Object.hasOwn(API_GATEWAY_CONSOLE_SITES, opts.region)
+      : opts.product !== API_PRODUCT_MODEL_STUDIO_REGIONAL ||
+        opts.action !== API_ACTION_GENERATE_CLI_ACCESS_TOKEN ||
+        ![DEFAULT_REGION, 'cn-beijing'].includes(opts.region))
+  ) {
+    throw new GatewayShapeError('Unsupported API region');
+  }
   const authMode = resolveAuthMode(opts);
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
 
@@ -145,7 +159,7 @@ export function buildRequest(routeType: RouteType, opts: AdapterOptions): Adapte
     bodyObj = {
       product: API_PRODUCT_GATEWAY,
       action: API_ACTION_GATEWAY,
-      region: DEFAULT_REGION,
+      region: opts.region ?? DEFAULT_REGION,
       params: innerParams,
     };
   } else {
@@ -155,7 +169,7 @@ export function buildRequest(routeType: RouteType, opts: AdapterOptions): Adapte
       product: opts.product,
       action: opts.action,
       ...(opts.version ? { version: opts.version } : {}),
-      region: DEFAULT_REGION,
+      region: opts.region ?? DEFAULT_REGION,
       params: flattened,
     };
   }

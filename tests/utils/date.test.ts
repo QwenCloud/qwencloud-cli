@@ -8,11 +8,11 @@ import {
   normalizeToFullDate,
 } from '../../src/utils/date.js';
 
-// formatDate uses toISOString() which is always UTC.
-// parsePeriod uses local-time constructors (new Date(y,m,d)).
-// To keep tests deterministic we fix the timezone to UTC.
+// Keep the default local-time cases deterministic.
 const originalTZ = process.env.TZ;
-beforeAll(() => { process.env.TZ = 'UTC'; });
+beforeAll(() => {
+  process.env.TZ = 'UTC';
+});
 afterAll(() => {
   if (originalTZ === undefined) delete process.env.TZ;
   else process.env.TZ = originalTZ;
@@ -141,6 +141,35 @@ describe('resolveDateRange', () => {
   it('should prioritize days over period', () => {
     const result = resolveDateRange({ days: 3, period: 'year' });
     expect(result).toEqual({ from: '2025-03-13', to: '2025-03-15' });
+  });
+});
+
+describe('UTC date boundaries', () => {
+  beforeEach(() => {
+    vi.stubEnv('TZ', 'Asia/Shanghai');
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-03-31T23:30:00Z'));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+  it.each([
+    ['today', '2026-03-31', '2026-03-31'],
+    ['yesterday', '2026-03-30', '2026-03-30'],
+    ['last-month', '2026-02-01', '2026-02-28'],
+    ['quarter', '2026-01-01', '2026-03-31'],
+    ['year', '2026-01-01', '2026-03-31'],
+    ['2024-02', '2024-02-01', '2024-02-29'],
+  ])('resolves %s in the billing timezone', (period, from, to) => {
+    expect(resolveDateRange({ period, utc: true })).toEqual({ from, to });
+  });
+  it('preserves the default local-time behavior for other callers', () => {
+    expect(resolveDateRange({ days: 2 })).toEqual({ from: '2026-03-31', to: '2026-04-01' });
+    expect(resolveDateRange({ days: 2, utc: true })).toEqual({
+      from: '2026-03-30',
+      to: '2026-03-31',
+    });
   });
 });
 

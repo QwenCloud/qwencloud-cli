@@ -17,9 +17,7 @@ import { render } from 'ink-testing-library';
 import stripAnsi from 'strip-ansi';
 
 // ── Mock ink: capture useInput callback + provide stub useApp ───────────
-let capturedInputHandler:
-  | ((input: string, key: Record<string, boolean>) => void)
-  | null = null;
+let capturedInputHandler: ((input: string, key: Record<string, boolean>) => void) | null = null;
 const exitMock = vi.fn();
 
 vi.mock('ink', async () => {
@@ -54,12 +52,7 @@ function pressKey(input: string, key: Partial<Record<string, boolean>> = {}): vo
 describe('<TagSelector /> rendering', () => {
   it('renders every tag option', () => {
     const { lastFrame, unmount } = render(
-      <TagSelector
-        tags={SAMPLE_TAGS}
-        required={false}
-        onSelect={vi.fn()}
-        onCancel={vi.fn()}
-      />,
+      <TagSelector tags={SAMPLE_TAGS} required={false} onSelect={vi.fn()} onCancel={vi.fn()} />,
     );
     const out = stripAnsi(lastFrame() ?? '');
     for (const tag of SAMPLE_TAGS) {
@@ -70,12 +63,7 @@ describe('<TagSelector /> rendering', () => {
 
   it('renders an unchecked checkbox marker for every tag initially', () => {
     const { lastFrame, unmount } = render(
-      <TagSelector
-        tags={SAMPLE_TAGS}
-        required={false}
-        onSelect={vi.fn()}
-        onCancel={vi.fn()}
-      />,
+      <TagSelector tags={SAMPLE_TAGS} required={false} onSelect={vi.fn()} onCancel={vi.fn()} />,
     );
     const out = stripAnsi(lastFrame() ?? '');
     // Each tag line carries a "[ ]" marker before any space toggle.
@@ -87,12 +75,7 @@ describe('<TagSelector /> rendering', () => {
 
   it('shows the optional/required hint in the footer when required=false', () => {
     const { lastFrame, unmount } = render(
-      <TagSelector
-        tags={SAMPLE_TAGS}
-        required={false}
-        onSelect={vi.fn()}
-        onCancel={vi.fn()}
-      />,
+      <TagSelector tags={SAMPLE_TAGS} required={false} onSelect={vi.fn()} onCancel={vi.fn()} />,
     );
     const out = stripAnsi(lastFrame() ?? '');
     expect(out.toLowerCase()).toContain('optional');
@@ -101,12 +84,7 @@ describe('<TagSelector /> rendering', () => {
 
   it('shows the "at least 1 required" hint when required=true', () => {
     const { lastFrame, unmount } = render(
-      <TagSelector
-        tags={SAMPLE_TAGS}
-        required={true}
-        onSelect={vi.fn()}
-        onCancel={vi.fn()}
-      />,
+      <TagSelector tags={SAMPLE_TAGS} required={true} onSelect={vi.fn()} onCancel={vi.fn()} />,
     );
     const out = stripAnsi(lastFrame() ?? '');
     expect(out).toMatch(/at least 1 required/i);
@@ -115,12 +93,7 @@ describe('<TagSelector /> rendering', () => {
 
   it('renders a placeholder when the tag list is empty', () => {
     const { lastFrame, unmount } = render(
-      <TagSelector
-        tags={[]}
-        required={false}
-        onSelect={vi.fn()}
-        onCancel={vi.fn()}
-      />,
+      <TagSelector tags={[]} required={false} onSelect={vi.fn()} onCancel={vi.fn()} />,
     );
     const out = stripAnsi(lastFrame() ?? '');
     expect(out.toLowerCase()).toMatch(/no tags/);
@@ -131,12 +104,7 @@ describe('<TagSelector /> rendering', () => {
 describe('<TagSelector /> navigation', () => {
   it('moves focus down with ↓ arrow', () => {
     const { lastFrame, unmount } = render(
-      <TagSelector
-        tags={SAMPLE_TAGS}
-        required={false}
-        onSelect={vi.fn()}
-        onCancel={vi.fn()}
-      />,
+      <TagSelector tags={SAMPLE_TAGS} required={false} onSelect={vi.fn()} onCancel={vi.fn()} />,
     );
     pressKey('', { downArrow: true });
     const rawFrame = lastFrame() ?? '';
@@ -149,52 +117,31 @@ describe('<TagSelector /> navigation', () => {
 
   it('moves focus down with "j"', () => {
     const { lastFrame, unmount } = render(
-      <TagSelector
-        tags={SAMPLE_TAGS}
-        required={false}
-        onSelect={vi.fn()}
-        onCancel={vi.fn()}
-      />,
+      <TagSelector tags={SAMPLE_TAGS} required={false} onSelect={vi.fn()} onCancel={vi.fn()} />,
     );
     pressKey('j', {});
-    const focusedLine = (lastFrame() ?? '')
-      .split('\n')
-      .find((l) => l.includes('▸'));
+    const focusedLine = (lastFrame() ?? '').split('\n').find((l) => l.includes('▸'));
     expect(focusedLine).toContain('Fast Service Efficiency');
     unmount();
   });
 
   it('moves focus up with ↑ arrow but never above the first tag', () => {
     const { lastFrame, unmount } = render(
-      <TagSelector
-        tags={SAMPLE_TAGS}
-        required={false}
-        onSelect={vi.fn()}
-        onCancel={vi.fn()}
-      />,
+      <TagSelector tags={SAMPLE_TAGS} required={false} onSelect={vi.fn()} onCancel={vi.fn()} />,
     );
     pressKey('', { upArrow: true });
     pressKey('', { upArrow: true });
-    const focusedLine = (lastFrame() ?? '')
-      .split('\n')
-      .find((l) => l.includes('▸'));
+    const focusedLine = (lastFrame() ?? '').split('\n').find((l) => l.includes('▸'));
     expect(focusedLine).toContain('Good Service Attitude');
     unmount();
   });
 
   it('clamps focus at the last tag when pressing ↓ past the bottom', () => {
     const { lastFrame, unmount } = render(
-      <TagSelector
-        tags={SAMPLE_TAGS}
-        required={false}
-        onSelect={vi.fn()}
-        onCancel={vi.fn()}
-      />,
+      <TagSelector tags={SAMPLE_TAGS} required={false} onSelect={vi.fn()} onCancel={vi.fn()} />,
     );
     for (let i = 0; i < 10; i++) pressKey('', { downArrow: true });
-    const focusedLine = (lastFrame() ?? '')
-      .split('\n')
-      .find((l) => l.includes('▸'));
+    const focusedLine = (lastFrame() ?? '').split('\n').find((l) => l.includes('▸'));
     expect(focusedLine).toContain('Strong Service Professionalism');
     unmount();
   });
@@ -203,12 +150,7 @@ describe('<TagSelector /> navigation', () => {
 describe('<TagSelector /> selection toggling', () => {
   it('Space toggles the focused tag and renders [x]', () => {
     const { lastFrame, unmount } = render(
-      <TagSelector
-        tags={SAMPLE_TAGS}
-        required={false}
-        onSelect={vi.fn()}
-        onCancel={vi.fn()}
-      />,
+      <TagSelector tags={SAMPLE_TAGS} required={false} onSelect={vi.fn()} onCancel={vi.fn()} />,
     );
     pressKey(' ', {});
     const out = stripAnsi(lastFrame() ?? '');
@@ -218,12 +160,7 @@ describe('<TagSelector /> selection toggling', () => {
 
   it('Space twice toggles back to unchecked', () => {
     const { lastFrame, unmount } = render(
-      <TagSelector
-        tags={SAMPLE_TAGS}
-        required={false}
-        onSelect={vi.fn()}
-        onCancel={vi.fn()}
-      />,
+      <TagSelector tags={SAMPLE_TAGS} required={false} onSelect={vi.fn()} onCancel={vi.fn()} />,
     );
     pressKey(' ', {});
     pressKey(' ', {});
@@ -234,12 +171,7 @@ describe('<TagSelector /> selection toggling', () => {
 
   it('updates the "Selected: N" counter as tags are toggled', () => {
     const { lastFrame, unmount } = render(
-      <TagSelector
-        tags={SAMPLE_TAGS}
-        required={false}
-        onSelect={vi.fn()}
-        onCancel={vi.fn()}
-      />,
+      <TagSelector tags={SAMPLE_TAGS} required={false} onSelect={vi.fn()} onCancel={vi.fn()} />,
     );
     pressKey(' ', {}); // select first
     pressKey('', { downArrow: true });
@@ -254,12 +186,7 @@ describe('<TagSelector /> confirmation (Enter)', () => {
   it('returns the picked tags in original order on Enter', () => {
     const onSelect = vi.fn();
     const { unmount } = render(
-      <TagSelector
-        tags={SAMPLE_TAGS}
-        required={false}
-        onSelect={onSelect}
-        onCancel={vi.fn()}
-      />,
+      <TagSelector tags={SAMPLE_TAGS} required={false} onSelect={onSelect} onCancel={vi.fn()} />,
     );
     // Toggle index 2 first, then index 0 — confirm order is preserved by index.
     pressKey('', { downArrow: true });
@@ -282,12 +209,7 @@ describe('<TagSelector /> confirmation (Enter)', () => {
   it('returns a single-element array when only one tag is selected', () => {
     const onSelect = vi.fn();
     const { unmount } = render(
-      <TagSelector
-        tags={SAMPLE_TAGS}
-        required={false}
-        onSelect={onSelect}
-        onCancel={vi.fn()}
-      />,
+      <TagSelector tags={SAMPLE_TAGS} required={false} onSelect={onSelect} onCancel={vi.fn()} />,
     );
     pressKey(' ', {});
     pressKey('', { return: true });
@@ -300,12 +222,7 @@ describe('<TagSelector /> confirmation (Enter)', () => {
     const onSelect = vi.fn();
     const onCancel = vi.fn();
     const { unmount } = render(
-      <TagSelector
-        tags={SAMPLE_TAGS}
-        required={true}
-        onSelect={onSelect}
-        onCancel={onCancel}
-      />,
+      <TagSelector tags={SAMPLE_TAGS} required={true} onSelect={onSelect} onCancel={onCancel} />,
     );
     pressKey('', { return: true });
     expect(onSelect).not.toHaveBeenCalled();
@@ -317,12 +234,7 @@ describe('<TagSelector /> confirmation (Enter)', () => {
   it('required=true accepts Enter once at least one tag is selected', () => {
     const onSelect = vi.fn();
     const { unmount } = render(
-      <TagSelector
-        tags={SAMPLE_TAGS}
-        required={true}
-        onSelect={onSelect}
-        onCancel={vi.fn()}
-      />,
+      <TagSelector tags={SAMPLE_TAGS} required={true} onSelect={onSelect} onCancel={vi.fn()} />,
     );
     pressKey(' ', {});
     pressKey('', { return: true });
@@ -333,12 +245,7 @@ describe('<TagSelector /> confirmation (Enter)', () => {
   it('required=false accepts Enter with an empty selection (returns [])', () => {
     const onSelect = vi.fn();
     const { unmount } = render(
-      <TagSelector
-        tags={SAMPLE_TAGS}
-        required={false}
-        onSelect={onSelect}
-        onCancel={vi.fn()}
-      />,
+      <TagSelector tags={SAMPLE_TAGS} required={false} onSelect={onSelect} onCancel={vi.fn()} />,
     );
     pressKey('', { return: true });
     expect(onSelect).toHaveBeenCalledTimes(1);
@@ -353,12 +260,7 @@ describe('<TagSelector /> cancellation', () => {
     const onCancel = vi.fn();
     const onSelect = vi.fn();
     const { unmount } = render(
-      <TagSelector
-        tags={SAMPLE_TAGS}
-        required={false}
-        onSelect={onSelect}
-        onCancel={onCancel}
-      />,
+      <TagSelector tags={SAMPLE_TAGS} required={false} onSelect={onSelect} onCancel={onCancel} />,
     );
     pressKey('', { escape: true });
     expect(onCancel).toHaveBeenCalledTimes(1);
@@ -370,12 +272,7 @@ describe('<TagSelector /> cancellation', () => {
   it('Ctrl+C triggers onCancel and exits', () => {
     const onCancel = vi.fn();
     const { unmount } = render(
-      <TagSelector
-        tags={SAMPLE_TAGS}
-        required={false}
-        onSelect={vi.fn()}
-        onCancel={onCancel}
-      />,
+      <TagSelector tags={SAMPLE_TAGS} required={false} onSelect={vi.fn()} onCancel={onCancel} />,
     );
     pressKey('c', { ctrl: true });
     expect(onCancel).toHaveBeenCalledTimes(1);
@@ -387,12 +284,7 @@ describe('<TagSelector /> cancellation', () => {
     const onCancel = vi.fn();
     const onSelect = vi.fn();
     const { unmount } = render(
-      <TagSelector
-        tags={SAMPLE_TAGS}
-        required={false}
-        onSelect={onSelect}
-        onCancel={onCancel}
-      />,
+      <TagSelector tags={SAMPLE_TAGS} required={false} onSelect={onSelect} onCancel={onCancel} />,
     );
     pressKey(' ', {});
     pressKey('', { escape: true });

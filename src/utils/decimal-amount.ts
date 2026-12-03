@@ -3,6 +3,25 @@ import { CliError } from './errors.js';
 const SCALE = 10n ** 12n;
 const CENT_UNITS = SCALE / 100n;
 
+/** Sum signed decimal strings at twelve-digit precision; callers validate their input policy. */
+export function sumDecimalAmounts(values: string[]): string {
+  let sum = 0n;
+  for (const value of values) {
+    const negative = value.startsWith('-');
+    const absolute = negative ? value.slice(1) : value;
+    const dot = absolute.indexOf('.');
+    const integer = dot < 0 ? absolute : absolute.slice(0, dot);
+    const fraction = dot < 0 ? '' : absolute.slice(dot + 1);
+    const units = BigInt(integer || '0') * SCALE + BigInt(fraction.padEnd(12, '0').slice(0, 12));
+    sum += negative ? -units : units;
+  }
+  const negative = sum < 0n;
+  const digits = (negative ? -sum : sum).toString().padStart(13, '0');
+  const integer = digits.slice(0, -12).replace(/^0+(?=\d)/, '');
+  const fraction = digits.slice(-12).replace(/0+$/, '');
+  return `${negative ? '-' : ''}${integer}${fraction ? `.${fraction}` : ''}`;
+}
+
 function invalidAmount(): never {
   throw new CliError({
     code: 'TOKENPLAN_AMOUNT_INVALID',

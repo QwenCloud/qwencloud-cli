@@ -213,7 +213,9 @@ describe('BillingService — parseBillingItem', () => {
     const parsed1 = parseBillingItem(makeLineItem({ ModelName: 'qwen-plus' }));
     expect(parsed1!.modelId).toBe('qwen-plus');
 
-    const parsed2 = parseBillingItem(makeLineItem({ ModelName: undefined, Model: 'qwen-fallback' }));
+    const parsed2 = parseBillingItem(
+      makeLineItem({ ModelName: undefined, Model: 'qwen-fallback' }),
+    );
     expect(parsed2!.modelId).toBe('qwen-fallback');
   });
 
@@ -380,12 +382,24 @@ describe('BillingService — PAYG aggregation (getPaygSummary)', () => {
   it('aggregates items from API into per-model summary', async () => {
     billingAdapter.toNormalizedItem
       .mockReturnValueOnce({
-        lineItemCat: 'LLM Token', billingDate: '2026-05-01', billingMonth: '2026-05',
-        modelId: 'qwen-plus', usageValue: 5000, cost: 0.5, billingUnit: 'tokens', isFree: false,
+        lineItemCat: 'LLM Token',
+        billingDate: '2026-05-01',
+        billingMonth: '2026-05',
+        modelId: 'qwen-plus',
+        usageValue: 5000,
+        cost: 0.5,
+        billingUnit: 'tokens',
+        isFree: false,
       })
       .mockReturnValueOnce({
-        lineItemCat: 'LLM Token', billingDate: '2026-05-01', billingMonth: '2026-05',
-        modelId: 'qwen-max', usageValue: 2000, cost: 1.2, billingUnit: 'tokens', isFree: false,
+        lineItemCat: 'LLM Token',
+        billingDate: '2026-05-01',
+        billingMonth: '2026-05',
+        modelId: 'qwen-max',
+        usageValue: 2000,
+        cost: 1.2,
+        billingUnit: 'tokens',
+        isFree: false,
       });
 
     apiClient.callFlatApi.mockResolvedValue({
@@ -402,12 +416,24 @@ describe('BillingService — PAYG aggregation (getPaygSummary)', () => {
   it('filters out free-tier items from PAYG summary', async () => {
     billingAdapter.toNormalizedItem
       .mockReturnValueOnce({
-        lineItemCat: 'LLM Token', billingDate: '2026-05-01', billingMonth: '2026-05',
-        modelId: 'qwen-plus', usageValue: 5000, cost: 0.5, billingUnit: 'tokens', isFree: false,
+        lineItemCat: 'LLM Token',
+        billingDate: '2026-05-01',
+        billingMonth: '2026-05',
+        modelId: 'qwen-plus',
+        usageValue: 5000,
+        cost: 0.5,
+        billingUnit: 'tokens',
+        isFree: false,
       })
       .mockReturnValueOnce({
-        lineItemCat: 'Free Tier', billingDate: '2026-05-01', billingMonth: '2026-05',
-        modelId: 'qwen-plus', usageValue: 1000, cost: 0, billingUnit: 'tokens', isFree: true,
+        lineItemCat: 'Free Tier',
+        billingDate: '2026-05-01',
+        billingMonth: '2026-05',
+        modelId: 'qwen-plus',
+        usageValue: 1000,
+        cost: 0,
+        billingUnit: 'tokens',
+        isFree: true,
       });
 
     apiClient.callFlatApi.mockResolvedValue({
@@ -422,15 +448,22 @@ describe('BillingService — PAYG aggregation (getPaygSummary)', () => {
   });
 
   it('filters out null items from adapter', async () => {
-    billingAdapter.toNormalizedItem
-      .mockReturnValueOnce(null)
-      .mockReturnValueOnce({
-        lineItemCat: 'LLM Token', billingDate: '2026-05-01', billingMonth: '2026-05',
-        modelId: 'qwen-plus', usageValue: 5000, cost: 0.5, billingUnit: 'tokens', isFree: false,
-      });
+    billingAdapter.toNormalizedItem.mockReturnValueOnce(null).mockReturnValueOnce({
+      lineItemCat: 'LLM Token',
+      billingDate: '2026-05-01',
+      billingMonth: '2026-05',
+      modelId: 'qwen-plus',
+      usageValue: 5000,
+      cost: 0.5,
+      billingUnit: 'tokens',
+      isFree: false,
+    });
 
     apiClient.callFlatApi.mockResolvedValue({
-      Data: [makeLineItem({ LineItemCategory: 'Refund' }), makeLineItem({ ModelName: 'qwen-plus' })],
+      Data: [
+        makeLineItem({ LineItemCategory: 'Refund' }),
+        makeLineItem({ ModelName: 'qwen-plus' }),
+      ],
     });
 
     const result = await service.getPaygSummary({ from: '2026-05-01', to: '2026-05-31' });
@@ -495,6 +528,12 @@ describe('BillingService — sumAmountStrings (high precision)', () => {
 // ────────────────────────────────────────────────────────────────────
 
 describe('BillingService — sumAmountStrings (fault tolerance)', () => {
+  it('preserves signed, truncated decimals and rejects malformed numeric prefixes', () => {
+    expect(sumAmountStrings([' +0.5 ', '-.25', '0.0000000000019'])).toBe('0.250000000001');
+    expect(() => sumAmountStrings(['1.2.3'])).toThrow();
+    expect(() => sumAmountStrings(['1e2'])).toThrow();
+  });
+
   it('returns 0 for array containing a single empty string', () => {
     expect(sumAmountStrings([''])).toBe('0');
   });

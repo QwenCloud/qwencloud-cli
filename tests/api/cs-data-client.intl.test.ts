@@ -96,6 +96,159 @@ function successEnvelope(code = 'SUCCESS') {
 function parseBusiness(raw: unknown) {
   return (raw as { data: { marker: string } }).data;
 }
+
+const API_KEYS = 'zeldaEasy.bailian-dash-workspace.api-key.listApiKeys4Agent';
+describe('Regional API Key metadata authentication', () => {
+  it.each(['us-east-1', 'eu-central-1', 'cn-hongkong', 'ap-northeast-1'])(
+    'rejects an unsupported CLI credential route for %s before transport',
+    async (region) => {
+      const request = vi.fn();
+      const client = clientApi.createApiClient({
+        baseClient: { request } as unknown as BaseClient,
+      });
+      await expect(
+        client.callCsDataApi({
+          api: API_KEYS,
+          region,
+          data: { pageNo: 1, pageSize: 100 },
+          parse: parseBusiness,
+        }),
+      ).rejects.toMatchObject({ code: 'CS_DATA_REGION_UNSUPPORTED' });
+      expect(request).not.toHaveBeenCalled();
+    },
+  );
+  it.each([
+    ['ap-southeast-1', 'QWENCLOUD'],
+    ['cn-beijing', 'CN_BEIJING_QWENCLOUD'],
+  ])('binds issuance, gateway, envelope and memory cache to %s', async (region, consoleSite) => {
+    const request = vi.fn(async (options: RequestOptions) => {
+      if (options.url === context.issuer) {
+        expect(JSON.parse(options.body ?? '{}')).toEqual({
+          product: 'ModelStudioRegional',
+          action: 'GenerateCLIAccessToken',
+          version: '2026-02-10',
+          region,
+          params: {},
+        });
+        expect(options.headers?.Authorization).toBe('Bearer mock-root-credential');
+        return {
+          code: '200',
+          successResponse: true,
+          data: { cliAccessToken: `mock-derived-${region}` },
+        };
+      }
+      const url = new URL(options.url),
+        form = new URLSearchParams(options.body);
+      expect(url.origin).toBe(`https://${region}-cs-data.qwencloud.com`);
+      expect(url.pathname).toBe('/cli/api.json');
+      expect(url.searchParams.get('api')).toBe(API_KEYS);
+      expect(options.authMode).toBe('none');
+      expect(options.headers?.Authorization).toBe(`Bearer mock-derived-${region}`);
+      expect(form.get('region')).toBe(region);
+      const params = JSON.parse(form.get('params') ?? '{}');
+      expect(params.Data.reqDTO).toEqual({ pageNo: 1, pageSize: 100 });
+      expect(params.Data.cornerstoneParam.consoleSite).toBe(consoleSite);
+      expect(params.Data.cornerstoneParam).not.toHaveProperty('switchAgent');
+      return {
+        code: '200',
+        successResponse: true,
+        data: {
+          success: true,
+          errorCode: '',
+          DataV2: {
+            ret: ['SUCCESS::ok'],
+            data: { success: true, failed: false, data: { marker: region } },
+          },
+        },
+      };
+    });
+    const client = clientApi.createApiClient({ baseClient: { request } as unknown as BaseClient });
+    const options = {
+      api: API_KEYS,
+      region,
+      data: { pageNo: 1, pageSize: 100 },
+      parse: parseBusiness,
+    };
+    expect(await client.callCsDataApi(options)).toEqual({ marker: region });
+    expect(await client.callCsDataApi(options)).toEqual({ marker: region });
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(writeEncryptedCredentials).not.toHaveBeenCalled();
+    expect(state.store.size).toBe(0);
+  });
+
+  it('never reuses a derived credential from another region', async () => {
+    const issued: string[] = [];
+    const request = vi.fn(async (options: RequestOptions) => {
+      if (options.url === context.issuer) {
+        const region = String(JSON.parse(options.body ?? '{}').region);
+        issued.push(region);
+        return {
+          code: '200',
+          successResponse: true,
+          data: { cliAccessToken: `mock-derived-${region}` },
+        };
+      }
+      const region = new URLSearchParams(options.body).get('region')!;
+      expect(options.headers?.Authorization).toBe(`Bearer mock-derived-${region}`);
+      return successEnvelope();
+    });
+    const client = clientApi.createApiClient({ baseClient: { request } as unknown as BaseClient });
+    for (const region of ['ap-southeast-1', 'cn-beijing', 'ap-southeast-1']) {
+      await client.callCsDataApi({
+        api: API_KEYS,
+        region,
+        data: { pageNo: 1, pageSize: 100 },
+        parse: parseBusiness,
+      });
+    }
+    expect(issued).toEqual(['ap-southeast-1', 'cn-beijing']);
+    expect(request).toHaveBeenCalledTimes(5);
+    expect(writeEncryptedCredentials).not.toHaveBeenCalled();
+  });
+
+  it('rejects an owner change before dispatching metadata or caching a credential', async () => {
+    const request = vi.fn(async (_options: RequestOptions) => {
+      state.credentials = {
+        ...state.credentials!,
+        access_token: 'mock-other-owner',
+        user: { ...state.credentials!.user, aliyunId: 'other-account' },
+      };
+      return {
+        code: '200',
+        successResponse: true,
+        data: { cliAccessToken: 'mock-derived-old-owner' },
+      };
+    });
+    const client = clientApi.createApiClient({ baseClient: { request } as unknown as BaseClient });
+    await expect(
+      client.callCsDataApi({
+        api: API_KEYS,
+        region: 'cn-beijing',
+        data: { pageNo: 1, pageSize: 100 },
+        parse: parseBusiness,
+      }),
+    ).rejects.toMatchObject({ exitCode: 2 });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(writeEncryptedCredentials).not.toHaveBeenCalled();
+  });
+
+  it('rejects a default-region binding for a Beijing metadata request', async () => {
+    const request = vi.fn();
+    const client = clientApi.createApiClient({
+      baseClient: { request } as unknown as BaseClient,
+      csDataContext: context,
+    });
+    await expect(
+      client.callCsDataApi({
+        api: API_KEYS,
+        region: 'cn-beijing',
+        data: { pageNo: 1, pageSize: 100 },
+        parse: parseBusiness,
+      }),
+    ).rejects.toMatchObject({ code: 'CS_DATA_BINDING_INVALID' });
+    expect(request).not.toHaveBeenCalled();
+  });
+});
 let clientApi: typeof import('../../src/api/api-client.js');
 let baseApi: typeof import('../../src/api/base-client.js');
 

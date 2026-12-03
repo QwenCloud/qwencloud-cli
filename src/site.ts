@@ -70,6 +70,7 @@ export const site = {
       teams: 'sfm_tokenplanteams_dp_intl',
       personal: 'sfm_tokenplanpersonal_dp_intl',
       soloBuy: 'sfm_tokenplansolo_public_intl',
+      soloAddon: 'sfm_tokenplansoloaddon_public_intl',
       addon: 'sfm_tokenplanteamsaddon_dp_intl',
     },
     codingPlanCommodityCode: 'sfm_codingplan_public_intl',

@@ -31,7 +31,10 @@ function makeVm(overrides: Partial<DocsSearchViewModel> = {}): DocsSearchViewMod
     page: 1,
     pageSize: 20,
     pageCount: 1,
-    items: [makeItem(), makeItem({ index: 2, title: 'Quick Start', highlightedTitle: 'Quick Start' })],
+    items: [
+      makeItem(),
+      makeItem({ index: 2, title: 'Quick Start', highlightedTitle: 'Quick Start' }),
+    ],
     diagnostics: [],
     isEmpty: false,
     isAllDegraded: false,
@@ -142,14 +145,16 @@ describe('InteractiveDocsSearch', () => {
 
 describe('InteractiveDocsSearch — TUI display specification', () => {
   function makeItems(count: number): DocsSearchItemViewModel[] {
-    return Array.from({ length: count }, (_, i) => makeItem({
-      index: i + 1,
-      title: `Doc Title ${i + 1}`,
-      highlightedTitle: `Doc Title ${i + 1}`,
-      summary: `Summary for document ${i + 1}`,
-      highlightedSummary: `Summary for document ${i + 1}`,
-      url: `https://mock-docs.test.qwencloud.com/doc-${i + 1}`,
-    }));
+    return Array.from({ length: count }, (_, i) =>
+      makeItem({
+        index: i + 1,
+        title: `Doc Title ${i + 1}`,
+        highlightedTitle: `Doc Title ${i + 1}`,
+        summary: `Summary for document ${i + 1}`,
+        highlightedSummary: `Summary for document ${i + 1}`,
+        url: `https://mock-docs.test.qwencloud.com/doc-${i + 1}`,
+      }),
+    );
   }
 
   describe('F1: item count rendering', () => {

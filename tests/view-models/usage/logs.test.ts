@@ -34,7 +34,10 @@ function makeItem(overrides: Partial<UsageLogItem> = {}): UsageLogItem {
   };
 }
 
-function makeResponse(items: UsageLogItem[], overrides: Partial<UsageLogsResponse> = {}): UsageLogsResponse {
+function makeResponse(
+  items: UsageLogItem[],
+  overrides: Partial<UsageLogsResponse> = {},
+): UsageLogsResponse {
   return {
     totalCount: items.length,
     page: 1,
@@ -73,9 +76,7 @@ describe('buildUsageLogsViewModel', () => {
   describe('requestId passthrough', () => {
     it('preserves the full identifier without truncation', () => {
       const fullId = 'abcdefgh-ijkl-mnop-qrst-uvwxyz010203';
-      const vm = buildUsageLogsViewModel(
-        makeResponse([makeItem({ requestId: fullId })]),
-      );
+      const vm = buildUsageLogsViewModel(makeResponse([makeItem({ requestId: fullId })]));
       expect(vm.items[0].requestId).toBe(fullId);
     });
 
@@ -123,9 +124,7 @@ describe('buildUsageLogsViewModel', () => {
     });
 
     it('falls back to em-dash for both fields when createdAt is empty', () => {
-      const vm = buildUsageLogsViewModel(
-        makeResponse([makeItem({ createdAt: '' })]),
-      );
+      const vm = buildUsageLogsViewModel(makeResponse([makeItem({ createdAt: '' })]));
       expect(vm.items[0].time).toBe('—');
       expect(vm.items[0].shortTime).toBe('—');
     });
@@ -133,9 +132,7 @@ describe('buildUsageLogsViewModel', () => {
 
   describe('usage column', () => {
     it('renders empty usage array as em-dash', () => {
-      const vm = buildUsageLogsViewModel(
-        makeResponse([makeItem({ usages: [] })]),
-      );
+      const vm = buildUsageLogsViewModel(makeResponse([makeItem({ usages: [] })]));
       expect(vm.items[0].usage).toBe('—');
     });
 
@@ -159,7 +156,9 @@ describe('buildUsageLogsViewModel', () => {
     });
 
     it('preserves string error codes', () => {
-      const vm = buildUsageLogsViewModel(makeResponse([makeItem({ errorCode: 'Throttling.User' })]));
+      const vm = buildUsageLogsViewModel(
+        makeResponse([makeItem({ errorCode: 'Throttling.User' })]),
+      );
       expect(vm.items[0].errorCode).toBe('Throttling.User');
     });
   });

@@ -60,19 +60,52 @@ if ! whence compdef >/dev/null 2>&1; then
 fi
 
 _qwencloud() {
+  local -a words=("\${words[@]}")
+  local CURRENT=$CURRENT prefixIndex=2
+  # Keep dispatch positions relative to the command after leading global flags.
+  while (( prefixIndex < CURRENT )); do
+    case "\${words[prefixIndex]}" in
+      --format)
+        if (( prefixIndex + 1 >= CURRENT )); then break; fi
+        (( prefixIndex += 2 )) ;;
+      --format=*|--quiet|-q) (( prefixIndex += 1 )) ;;
+      *) break ;;
+    esac
+  done
+  if (( prefixIndex > 2 )); then
+    words=("\${words[1]}" "\${(@)words[prefixIndex,-1]}")
+    (( CURRENT -= prefixIndex - 2 ))
+  fi
   local cur="\${words[-1]}" prev="\${words[-2]}"
+  local fixtureEdition='' token expectEdition=0
+  for token in "\${words[@]}"; do
+    if (( expectEdition )); then fixtureEdition="$token"; expectEdition=0; fi
+    case "$token" in
+      --edition) expectEdition=1 ;;
+      --edition=*) fixtureEdition="\${token#--edition=}"; expectEdition=0 ;;
+    esac
+  done
 
   # ── Option value completions (global, position-independent) ──────────────
   case "$prev" in
-    --edition)     compadd individual team all; return ;;
+    --edition)     if [[ "\${words[2]} \${words[3]} \${words[4]} \${words[5]}" == "subscription tokenplan addons list" ]]; then compadd individual team; else compadd individual team all; fi; return ;;
+    --payment-status) compadd paid unpaid canceled; return ;;
+    --seat-type) compadd standard pro max; return ;;
+    --assignment) compadd assigned unassigned; return ;;
+    --status) if [[ "\${words[2]} \${words[3]} \${words[4]}" == "subscription tokenplan seats" ]]; then compadd active expired refunded all; return; fi; if [[ "\${words[2]} \${words[3]} \${words[4]} \${words[5]}" == "subscription tokenplan addons list" ]]; then
+      if [[ "$fixtureEdition" == team ]]; then compadd active expired refunded all;
+      elif [[ "$fixtureEdition" == individual ]]; then compadd active all;
+      else compadd all; fi; return; fi ;;
     --billing-cycle) compadd monthly quarterly yearly; return ;;
     --format)      compadd table json text; return ;;
     --granularity) compadd day month; return ;;
     --period)      compadd today yesterday week month last-month quarter year; return ;;
     --shell)       compadd bash zsh fish; return ;;
     --input|--output) compadd text image audio video; return ;;
-    --charge-type) compadd all postpaid prepaid; return ;;
-    --group-by)    compadd model api-key; return ;;
+    --charge-type) compadd all subscription payg; return ;;
+    --group-by)    if [[ " \${words[*]} " == *" billing breakdown "* ]]; then compadd model api-key; fi; return ;;
+    --list-filter-values) compadd service model api-key production-step fee-type; return ;;
+    --type) compadd purchase renew upgrade refund; return ;;
     --response-format) compadd url b64; return ;;
   esac
 
@@ -308,11 +341,22 @@ _qwencloud() {
     billing)
       if (( CURRENT == 3 )); then
         local -a subs
-        subs=('limit:View billing limit' 'breakdown:Cost breakdown' 'summary:Billing summary')
+        subs=('overview:Billing overview' 'total-due:Total amount due' 'payg-breakdown:PAYG billing items' 'limit:View billing limit' 'payment-method:Manage payment methods' 'breakdown:Cost breakdown (deprecated; use payg-breakdown)' 'summary:Billing summary (deprecated; use overview)')
         _describe -t commands 'billing subcommand' subs
       else
         case "\${words[3]}" in
-          limit)
+          payment-method)
+            if (( CURRENT == 4 )); then
+              local -a subs
+              subs=('bind:Open payment method management' 'list:List payment methods')
+              _describe -t commands 'payment-method subcommand' subs
+            elif [[ "\${words[4]}" == bind || "\${words[4]}" == list ]]; then
+              words=("\${words[1]}" "\${(@)words[5,-1]}")
+              (( CURRENT -= 3 ))
+              _arguments '--format[Output format]:format:(table json text)' '(-h --help)'{-h,--help}'[Show help]'
+            fi
+            ;;
+          limit|total-due)
             _arguments '--format[Output format]:format:(table json text)' '(-h --help)'{-h,--help}'[Show help]'
             ;;
           breakdown)
@@ -322,16 +366,19 @@ _qwencloud() {
               '--from[Start date]:date:()' \\
               '--to[End date]:date:()' \\
               '--period[Period preset]:period:(today yesterday week month last-month quarter year)' \\
-              '--charge-type[Charge type]:type:(all postpaid prepaid)' \\
+              '--charge-type[Charge type]:type:(all subscription payg)' \\
               '--top[Top N]:n:()' \\
               '--format[Output format]:format:(table json text)' \\
               '(-h --help)'{-h,--help}'[Show help]'
             ;;
-          summary)
+          payg-breakdown)
+            _arguments '--granularity[Granularity]:unit:(month day)' '--from[Inclusive start]:date:()' '--to[Inclusive end]:date:()' '*--service[Exact service code]:code:()' '*--model[Base model ID]:id:()' '*--api-key-id[API Key ID]:id:()' '--workspace-id[Workspace ID]:id:()' '*--fee-type[Fee type]:type:()' '--list-filter-values[List account filter values]:dimension:(service model api-key production-step fee-type)' '*--production-step[Production step code]:code:()' '--page[Page]:n:()' '--page-size[Page size]:n:()' '--format[Output format]:format:(table json text)' '(-h --help)'{-h,--help}'[Show help]'
+            ;;
+          summary|overview)
             _arguments \\
               '--from[Start date]:date:()' \\
               '--to[End date]:date:()' \\
-              '--charge-type[Charge type]:type:(all postpaid prepaid)' \\
+              '--charge-type[Charge type]:type:(all subscription payg)' \\
               '--format[Output format]:format:(table json text)' \\
               '(-h --help)'{-h,--help}'[Show help]'
             ;;
@@ -382,7 +429,7 @@ _qwencloud() {
             _arguments \\
               '--from[Start date]:date:()' \\
               '--to[End date]:date:()' \\
-              '--type[Order type]:type:(purchase renew upgrade)' \\
+              '--order-id[Order ID]:id:()' '--payment-status[Payment status]:status:(paid unpaid canceled)' '--detail[Order details]' '--type[Order type]:type:(purchase renew upgrade refund)'\\
               '--page[Page number]:n:()' \\
               '--page-size[Page size]:n:()' \\
               '--format[Output format]:format:(table json text)' \\
@@ -391,7 +438,7 @@ _qwencloud() {
           tokenplan)
             if (( CURRENT == 4 )); then
               local -a tpsubs
-              tpsubs=('list:Token plan catalog' 'status:Token plan status' 'seats:Token plan seats')
+              tpsubs=('list:Token plan catalog' 'status:Token plan status' 'seats:Token plan seats' 'addons:Token Plan add-ons')
               _describe -t commands 'tokenplan subcommand' tpsubs
             else
               case "\${words[4]}" in
@@ -406,9 +453,14 @@ _qwencloud() {
                 status)
                   _arguments '--edition[Edition]:edition:(individual team all)' '--format[Output format]:format:(table json text)' '(-h --help)'{-h,--help}'[Show help]'
                   ;;
+                addons)
+                  if (( CURRENT == 5 )); then compadd list; else
+                    _arguments '--edition[Edition]:edition:(individual team)' '--status[Status]:state:()' '--addon-id[Add-on ID]:id:()' '--page[Page]:n:()' '--page-size[Page size]:n:()' '--format[Output format]:format:(table json text)' '(-h --help)'{-h,--help}'[Show help]'
+                  fi
+                  ;;
                 seats)
                   _arguments \\
-                    '--spec-type[Spec type]:type:(pro standard)' \\
+                    '--seat-type[Seat type]:type:(standard pro max)' '--status[Seat status]:status:(active expired refunded all)' '--assignment[Assignment]:state:(assigned unassigned)' '--member-id[Member ID]:id:()' \\
                     '--page[Page number]:n:()' \\
                     '--page-size[Page size]:n:()' \\
                     '--format[Output format]:format:(table json text)' \\
@@ -564,17 +616,56 @@ compdef _qwencloud qwencloud
 
 function generateBashCompletion(): string {
   return `_qwencloud() {
+  local -a completion_words=("\${COMP_WORDS[@]}")
+  local -a COMP_WORDS=("\${completion_words[@]}")
+  local COMP_CWORD=$COMP_CWORD prefix_index=1
+  while (( prefix_index < COMP_CWORD )); do
+    case "\${COMP_WORDS[prefix_index]}" in
+      --format)
+        if [[ "\${COMP_WORDS[prefix_index+1]}" == = ]]; then
+          if (( prefix_index + 2 >= COMP_CWORD )); then break; fi
+          (( prefix_index += 3 ))
+        else
+          if (( prefix_index + 1 >= COMP_CWORD )); then break; fi
+          (( prefix_index += 2 ))
+        fi ;;
+      --format=*|--quiet|-q) (( prefix_index += 1 )) ;;
+      *) break ;;
+    esac
+  done
+  if (( prefix_index > 1 )); then
+    COMP_WORDS=("\${COMP_WORDS[0]}" "\${COMP_WORDS[@]:prefix_index}")
+    (( COMP_CWORD -= prefix_index - 1 ))
+  fi
   local cur prev cmd sub
   COMPREPLY=()
   cur="\${COMP_WORDS[COMP_CWORD]}"
   prev="\${COMP_WORDS[COMP_CWORD-1]}"
+  if [[ "$prev" == = && "\${COMP_WORDS[COMP_CWORD-2]}" == --format ]]; then prev=--format; fi
   cmd="\${COMP_WORDS[1]}"
   sub="\${COMP_WORDS[2]}"
+  local fixtureEdition='' token expectEdition=0
+  for token in "\${COMP_WORDS[@]}"; do
+    if [ "$expectEdition" -eq 1 ] && [[ "$token" != = ]]; then fixtureEdition="$token"; expectEdition=0; fi
+    case "$token" in
+      --edition) expectEdition=1 ;;
+      --edition=*) fixtureEdition="\${token#--edition=}"; expectEdition=0 ;;
+    esac
+  done
 
   # ── Option value completions ──────────────────────────────────────────────
   case "$prev" in
     --edition)
-      COMPREPLY=( $(compgen -W "individual team all" -- "$cur") ); return 0 ;;
+      if [[ "\${COMP_WORDS[1]} \${COMP_WORDS[2]} \${COMP_WORDS[3]} \${COMP_WORDS[4]}" == "subscription tokenplan addons list" ]]; then COMPREPLY=( $(compgen -W "individual team" -- "$cur") ); else COMPREPLY=( $(compgen -W "individual team all" -- "$cur") ); fi; return 0 ;;
+    --payment-status) COMPREPLY=( $(compgen -W "paid unpaid canceled" -- "$cur") ); return 0 ;;
+    --seat-type) COMPREPLY=( $(compgen -W "standard pro max" -- "$cur") ); return 0 ;;
+    --assignment) COMPREPLY=( $(compgen -W "assigned unassigned" -- "$cur") ); return 0 ;;
+    --status)
+      if [[ "\${COMP_WORDS[1]} \${COMP_WORDS[2]} \${COMP_WORDS[3]}" == "subscription tokenplan seats" ]]; then COMPREPLY=( $(compgen -W "active expired refunded all" -- "$cur") ); return 0; fi
+      if [[ "\${COMP_WORDS[1]} \${COMP_WORDS[2]} \${COMP_WORDS[3]} \${COMP_WORDS[4]}" == "subscription tokenplan addons list" ]]; then
+        if [[ "$fixtureEdition" == team ]]; then COMPREPLY=( $(compgen -W "active expired refunded all" -- "$cur") );
+        elif [[ "$fixtureEdition" == individual ]]; then COMPREPLY=( $(compgen -W "active all" -- "$cur") );
+        else COMPREPLY=( $(compgen -W "all" -- "$cur") ); fi; return 0; fi ;;
     --billing-cycle)
       COMPREPLY=( $(compgen -W "monthly quarterly yearly" -- "$cur") ); return 0 ;;
     --format)
@@ -588,9 +679,16 @@ function generateBashCompletion(): string {
     --input|--output)
       COMPREPLY=( $(compgen -W "text image audio video" -- "$cur") ); return 0 ;;
     --charge-type)
-      COMPREPLY=( $(compgen -W "all postpaid prepaid" -- "$cur") ); return 0 ;;
+      COMPREPLY=( $(compgen -W "all subscription payg" -- "$cur") ); return 0 ;;
     --group-by)
-      COMPREPLY=( $(compgen -W "model api-key" -- "$cur") ); return 0 ;;
+      if [[ "$cmd $sub" == "billing breakdown" ]]; then
+        COMPREPLY=( $(compgen -W "model api-key" -- "$cur") )
+      fi
+      return 0 ;;
+    --list-filter-values)
+      COMPREPLY=( $(compgen -W "service model api-key production-step fee-type" -- "$cur") ); return 0 ;;
+    --type)
+      COMPREPLY=( $(compgen -W "purchase renew upgrade refund" -- "$cur") ); return 0 ;;
     --response-format)
       COMPREPLY=( $(compgen -W "url b64" -- "$cur") ); return 0 ;;
     --language)
@@ -602,9 +700,16 @@ function generateBashCompletion(): string {
     case "$cmd" in
       billing)
         case "$sub" in
-          limit)     COMPREPLY=( $(compgen -W "--format -h --help" -- "$cur") ); return 0 ;;
+          payment-method)
+            if [ "$COMP_CWORD" -eq 3 ]; then
+              COMPREPLY=( $(compgen -W "bind list -h --help" -- "$cur") )
+            elif [[ "\${COMP_WORDS[3]}" == bind || "\${COMP_WORDS[3]}" == list ]]; then
+              COMPREPLY=( $(compgen -W "--format -h --help" -- "$cur") )
+            fi; return 0 ;;
+          limit|total-due) COMPREPLY=( $(compgen -W "--format -h --help" -- "$cur") ); return 0 ;;
           breakdown) COMPREPLY=( $(compgen -W "--group-by --granularity --from --to --period --charge-type --top --format -h --help" -- "$cur") ); return 0 ;;
-          summary)   COMPREPLY=( $(compgen -W "--from --to --charge-type --format -h --help" -- "$cur") ); return 0 ;;
+          payg-breakdown) COMPREPLY=( $(compgen -W "--granularity --from --to --service --model --api-key-id --workspace-id --fee-type --list-filter-values --production-step --page --page-size --format -h --help" -- "$cur") ); return 0 ;;
+          summary|overview) COMPREPLY=( $(compgen -W "--from --to --charge-type --format -h --help" -- "$cur") ); return 0 ;;
         esac ;;
       chat)
         case "$sub" in
@@ -642,13 +747,16 @@ function generateBashCompletion(): string {
         local sub3="\${COMP_WORDS[3]}"
         case "$sub" in
           status)    COMPREPLY=( $(compgen -W "--plan --format -h --help" -- "$cur") ); return 0 ;;
-          orders)    COMPREPLY=( $(compgen -W "--from --to --type --page --page-size --format -h --help" -- "$cur") ); return 0 ;;
+          orders)    COMPREPLY=( $(compgen -W "--from --to --type --order-id --payment-status --detail --page --page-size --format -h --help" -- "$cur") ); return 0 ;;
           tokenplan)
             case "$sub3" in
               list)   COMPREPLY=( $(compgen -W "--edition --billing-cycle --include-models --format -h --help" -- "$cur") ); return 0 ;;
               status) COMPREPLY=( $(compgen -W "--edition --format -h --help" -- "$cur") ); return 0 ;;
-              seats)  COMPREPLY=( $(compgen -W "--spec-type --page --page-size --format -h --help" -- "$cur") ); return 0 ;;
-              *)      COMPREPLY=( $(compgen -W "list status seats -h --help" -- "$cur") ); return 0 ;;
+              seats)  COMPREPLY=( $(compgen -W "--seat-type --status --assignment --member-id --page --page-size --format -h --help" -- "$cur") ); return 0 ;;
+              addons)
+                if [ "$COMP_CWORD" -eq 4 ]; then COMPREPLY=( $(compgen -W "list -h --help" -- "$cur") );
+                else COMPREPLY=( $(compgen -W "--edition --status --addon-id --page --page-size --format -h --help" -- "$cur") ); fi; return 0 ;;
+              *)      COMPREPLY=( $(compgen -W "list status seats addons -h --help" -- "$cur") ); return 0 ;;
             esac ;;
         esac ;;
       support)
@@ -700,7 +808,7 @@ function generateBashCompletion(): string {
       video)        COMPREPLY=( $(compgen -W "generate" -- "$cur") ); return 0 ;;
       audio)        COMPREPLY=( $(compgen -W "speech transcribe" -- "$cur") ); return 0 ;;
       task)         COMPREPLY=( $(compgen -W "get" -- "$cur") ); return 0 ;;
-      billing)      COMPREPLY=( $(compgen -W "limit breakdown summary" -- "$cur") ); return 0 ;;
+      billing)      COMPREPLY=( $(compgen -W "overview total-due payg-breakdown limit payment-method breakdown summary" -- "$cur") ); return 0 ;;
       completion)   COMPREPLY=( $(compgen -W "install generate" -- "$cur") ); return 0 ;;
       config)       COMPREPLY=( $(compgen -W "list get set unset" -- "$cur") ); return 0 ;;
       docs)         COMPREPLY=( $(compgen -W "search view" -- "$cur") ); return 0 ;;
@@ -848,24 +956,70 @@ complete -c qwencloud -n '__fish_seen_subcommand_from task; and not __fish_seen_
 complete -c qwencloud -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from get' -l api-key -d 'API key for this invocation'
 complete -c qwencloud -n '__fish_seen_subcommand_from task; and __fish_seen_subcommand_from get' -l format  -d 'Output format' -a 'table json text'
 
+function __qwencloud_addon_edition
+  set -l edition all
+  set -l expectEdition 0
+  for token in (commandline -opc)
+    if test $expectEdition -eq 1
+      set edition $token
+      set expectEdition 0
+    end
+    switch $token
+      case --edition
+        set expectEdition 1
+      case '--edition=*'
+        set edition (string sub -s 11 -- $token)
+        set expectEdition 0
+    end
+  end
+  echo $edition
+end
+
 # ── billing subcommands ──────────────────────────────────────────────────
-complete -c qwencloud -n '__fish_seen_subcommand_from billing; and not __fish_seen_subcommand_from limit breakdown summary' -f
-complete -c qwencloud -n '__fish_seen_subcommand_from billing; and not __fish_seen_subcommand_from limit breakdown summary' -a limit     -d 'View billing limit'
-complete -c qwencloud -n '__fish_seen_subcommand_from billing; and not __fish_seen_subcommand_from limit breakdown summary' -a breakdown -d 'Cost breakdown'
-complete -c qwencloud -n '__fish_seen_subcommand_from billing; and not __fish_seen_subcommand_from limit breakdown summary' -a summary   -d 'Billing summary'
-complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from limit' -l format -d 'Output format' -a 'table json text'
-complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from breakdown' -l group-by     -d 'Group by' -a 'model api-key'
-complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from breakdown' -l granularity  -d 'Granularity' -a 'day month'
-complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from breakdown' -l from         -d 'Start date'
-complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from breakdown' -l to           -d 'End date'
-complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from breakdown' -l period       -d 'Period preset' -a 'today yesterday week month last-month quarter year'
-complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from breakdown' -l charge-type  -d 'Charge type' -a 'all postpaid prepaid'
-complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from breakdown' -l top          -d 'Top N'
-complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from breakdown' -l format       -d 'Output format' -a 'table json text'
-complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from summary' -l from         -d 'Start date'
-complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from summary' -l to           -d 'End date'
-complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from summary' -l charge-type  -d 'Charge type' -a 'all postpaid prepaid'
-complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from summary' -l format       -d 'Output format' -a 'table json text'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and not __fish_seen_subcommand_from limit summary overview total-due breakdown payg-breakdown payment-method' -a limit -d 'limit'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from limit' -l format -a 'table json text'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and not __fish_seen_subcommand_from limit summary overview total-due breakdown payg-breakdown payment-method' -a summary -d 'summary (deprecated; use overview)'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from summary' -l from
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from summary' -l to
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from summary' -l charge-type -a 'all subscription payg'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from summary' -l format -a 'table json text'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and not __fish_seen_subcommand_from limit summary overview total-due breakdown payg-breakdown payment-method' -a overview -d 'overview'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from overview' -l from
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from overview' -l to
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from overview' -l charge-type -a 'all subscription payg'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from overview' -l format -a 'table json text'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and not __fish_seen_subcommand_from limit summary overview total-due breakdown payg-breakdown payment-method' -a total-due -d 'total-due'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from total-due' -l format -a 'table json text'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and not __fish_seen_subcommand_from limit summary overview total-due breakdown payg-breakdown payment-method' -a breakdown -d 'breakdown (deprecated; use payg-breakdown)'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from breakdown' -l group-by -a 'model api-key'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from breakdown' -l granularity -a 'day month'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from breakdown' -l from
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from breakdown' -l to
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from breakdown' -l period -a 'today yesterday week month last-month quarter year'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from breakdown' -l charge-type -a 'all subscription payg'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from breakdown' -l top
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from breakdown' -l format -a 'table json text'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and not __fish_seen_subcommand_from limit summary overview total-due breakdown payg-breakdown payment-method' -a payg-breakdown -d 'payg-breakdown'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from payg-breakdown' -l granularity -a 'month day'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from payg-breakdown' -l from
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from payg-breakdown' -l to
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from payg-breakdown' -l service
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from payg-breakdown' -l model
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from payg-breakdown' -l api-key-id
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from payg-breakdown' -l workspace-id
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from payg-breakdown' -l fee-type
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from payg-breakdown' -l list-filter-values -d 'List account filter values' -r -a 'service model api-key production-step fee-type'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from payg-breakdown' -l production-step -r
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from payg-breakdown' -l page
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from payg-breakdown' -l page-size
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from payg-breakdown' -l format -a 'table json text'
+
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and not __fish_seen_subcommand_from limit summary overview total-due breakdown payg-breakdown payment-method' -a payment-method -d 'Manage payment methods'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from payment-method; and not __fish_seen_subcommand_from bind list' -f
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from payment-method; and not __fish_seen_subcommand_from bind list' -a bind -d 'Open payment method management'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from payment-method; and not __fish_seen_subcommand_from bind list' -a list -d 'List payment methods'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from payment-method; and __fish_seen_subcommand_from bind list' -l format -r -a 'table json text'
+complete -c qwencloud -n '__fish_seen_subcommand_from billing; and __fish_seen_subcommand_from payment-method' -s h -l help -d 'Show help'
 
 # ── docs subcommands ─────────────────────────────────────────────────────
 complete -c qwencloud -n '__fish_seen_subcommand_from docs; and not __fish_seen_subcommand_from search view' -f
@@ -889,13 +1043,13 @@ complete -c qwencloud -n '__fish_seen_subcommand_from models; and not __fish_see
 complete -c qwencloud -n '__fish_seen_subcommand_from models; and not __fish_seen_subcommand_from list info search' -a info   -d 'Model details'
 complete -c qwencloud -n '__fish_seen_subcommand_from models; and not __fish_seen_subcommand_from list info search' -a search -d 'Search models'
 
-complete -c qwencloud -n '__fish_seen_subcommand_from list'   -l input      -d 'Input modality'   -a 'text image audio video'
-complete -c qwencloud -n '__fish_seen_subcommand_from list'   -l output     -d 'Output modality'  -a 'text image audio video'
-complete -c qwencloud -n '__fish_seen_subcommand_from list'   -l all        -d 'Show all models'
-complete -c qwencloud -n '__fish_seen_subcommand_from list'   -l free-tier  -d 'Free tier only'
-complete -c qwencloud -n '__fish_seen_subcommand_from list'   -l page      -d 'Page number'
-complete -c qwencloud -n '__fish_seen_subcommand_from list'   -l per-page  -d 'Models per page'
-complete -c qwencloud -n '__fish_seen_subcommand_from list'   -l verbose   -d 'Include extended details'
+complete -c qwencloud -n '__fish_seen_subcommand_from models; and __fish_seen_subcommand_from list'   -l input      -d 'Input modality'   -a 'text image audio video'
+complete -c qwencloud -n '__fish_seen_subcommand_from models; and __fish_seen_subcommand_from list'   -l output     -d 'Output modality'  -a 'text image audio video'
+complete -c qwencloud -n '__fish_seen_subcommand_from models; and __fish_seen_subcommand_from list'   -l all        -d 'Show all models'
+complete -c qwencloud -n '__fish_seen_subcommand_from models; and __fish_seen_subcommand_from list'   -l free-tier  -d 'Free tier only'
+complete -c qwencloud -n '__fish_seen_subcommand_from models; and __fish_seen_subcommand_from list'   -l page      -d 'Page number'
+complete -c qwencloud -n '__fish_seen_subcommand_from models; and __fish_seen_subcommand_from list'   -l per-page  -d 'Models per page'
+complete -c qwencloud -n '__fish_seen_subcommand_from models; and __fish_seen_subcommand_from list'   -l verbose   -d 'Include extended details'
 complete -c qwencloud -n '__fish_seen_subcommand_from info'    -l model    -d 'Model ID'
 complete -c qwencloud -n '__fish_seen_subcommand_from info'    -l format   -d 'Output format' -a 'table json text'
 complete -c qwencloud -n '__fish_seen_subcommand_from search' -l page      -d 'Page number'
@@ -946,20 +1100,36 @@ complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_s
 complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from status' -l format -d 'Output format' -a 'table json text'
 complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from orders' -l from          -d 'Start date'
 complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from orders' -l to            -d 'End date'
-complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from orders' -l type          -d 'Order type' -a 'purchase renew upgrade'
+complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from orders' -l type          -d 'Order type' -a 'purchase renew upgrade refund'
 complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from orders' -l page          -d 'Page number'
 complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from orders' -l page-size     -d 'Page size'
 complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from orders' -l format        -d 'Output format' -a 'table json text'
-complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and not __fish_seen_subcommand_from list status seats' -a 'list status seats'
-complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from list status' -l edition -d 'Edition' -a 'individual team all'
-complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from list' -l billing-cycle -d 'Billing cycle' -a 'monthly quarterly yearly'
-complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from list' -l include-models -d 'Include supported models'
+complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and not __fish_seen_subcommand_from list status seats addons' -a 'list status seats addons'
+complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from list status; and not __fish_seen_subcommand_from addons' -l edition -d 'Edition' -a 'individual team all'
+complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from list; and not __fish_seen_subcommand_from addons' -l billing-cycle -d 'Billing cycle' -a 'monthly quarterly yearly'
+complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from list; and not __fish_seen_subcommand_from addons' -l include-models -d 'Include supported models'
 complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from list' -l format -d 'Output format' -a 'table json text'
 complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from status' -l format    -d 'Output format' -a 'table json text'
-complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from seats' -l spec-type -d 'Spec type' -a 'pro standard'
+complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from seats' -l seat-type -d 'Seat type' -a 'standard pro max'
+complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from seats' -l status -d 'Seat status' -a 'active expired refunded all'
 complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from seats' -l page      -d 'Page number'
 complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from seats' -l page-size -d 'Page size'
 complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from seats' -l format    -d 'Output format' -a 'table json text'
+
+complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from orders' -l order-id
+complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from orders' -l payment-status -a 'paid unpaid canceled'
+complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from orders' -l detail
+complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from seats' -l assignment -a 'assigned unassigned'
+complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from seats' -l member-id
+complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from addons; and not __fish_seen_subcommand_from list' -a list
+complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from addons; and __fish_seen_subcommand_from list' -l edition -a 'individual team'
+complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from addons; and __fish_seen_subcommand_from list' -l addon-id
+complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from addons; and __fish_seen_subcommand_from list' -l page
+complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from addons; and __fish_seen_subcommand_from list' -l page-size
+complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from addons; and __fish_seen_subcommand_from list' -l format -a 'table json text'
+complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from addons; and __fish_seen_subcommand_from list' -l status -a all
+complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from addons; and test (__qwencloud_addon_edition) = individual' -l status -a 'active'
+complete -c qwencloud -n '__fish_seen_subcommand_from subscription; and __fish_seen_subcommand_from tokenplan; and __fish_seen_subcommand_from addons; and test (__qwencloud_addon_edition) = team' -l status -a 'active expired refunded'
 
 # ── support subcommands ──────────────────────────────────────────────────────
 complete -c qwencloud -n '__fish_seen_subcommand_from support; and not __fish_seen_subcommand_from list view create close reply rate' -f
@@ -1005,7 +1175,7 @@ complete -c qwencloud -n '__fish_seen_subcommand_from doctor' -l format -d 'Outp
 complete -c qwencloud -n '__fish_seen_subcommand_from version' -l check -d 'Check for updates'
 
 # ── models list format (missing from above) ──────────────────────────────────
-complete -c qwencloud -n '__fish_seen_subcommand_from list'   -l format    -d 'Output format' -a 'table json text'
+complete -c qwencloud -n '__fish_seen_subcommand_from models; and __fish_seen_subcommand_from list'   -l format    -d 'Output format' -a 'table json text'
 
 # ── Global options ────────────────────────────────────────────────────────────
 complete -c qwencloud -l format -d 'Output format' -a 'table json text'

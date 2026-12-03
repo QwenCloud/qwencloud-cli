@@ -421,7 +421,7 @@ export class TTSService {
   }
 }
 
-/** Fold the single synthesized clip into the PRD `data.audio` object. */
+/** Represent the single synthesized clip as `data.audio`. */
 function buildAudio(
   artifacts: AudioSpeechArtifact[],
   voice: string | undefined,

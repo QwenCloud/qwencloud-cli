@@ -59,9 +59,8 @@ vi.mock('../../../../src/ui/render.js', () => ({
   renderWithInkSync: vi.fn(),
 }));
 
-const { billingPaymentMethodListAction } = await import(
-  '../../../../src/commands/billing/payment-method/list.js'
-);
+const { billingPaymentMethodListAction } =
+  await import('../../../../src/commands/billing/payment-method/list.js');
 const { createClient } = await import('../../../../src/api/client.js');
 
 const getClient = () => createClient();
@@ -136,7 +135,11 @@ describe('billing payment-method list — normal data', () => {
 
   it('JSON format: outputs items array with all items', async () => {
     const r = await runCommand(buildList, [
-      'billing', 'payment-method', 'list', '--format', 'json',
+      'billing',
+      'payment-method',
+      'list',
+      '--format',
+      'json',
     ]);
     expect(r.exitCode).toBeUndefined();
     const payload = JSON.parse(r.stdout);
@@ -145,7 +148,11 @@ describe('billing payment-method list — normal data', () => {
 
   it('JSON format: each item contains paymentTypeName, cardBrand, paymentMethodName, status', async () => {
     const r = await runCommand(buildList, [
-      'billing', 'payment-method', 'list', '--format', 'json',
+      'billing',
+      'payment-method',
+      'list',
+      '--format',
+      'json',
     ]);
     const payload = JSON.parse(r.stdout);
     expect(payload.items[0]).toMatchObject({
@@ -158,7 +165,11 @@ describe('billing payment-method list — normal data', () => {
 
   it('TEXT format: outputs Type column with CardBrand merged', async () => {
     const r = await runCommand(buildList, [
-      'billing', 'payment-method', 'list', '--format', 'text',
+      'billing',
+      'payment-method',
+      'list',
+      '--format',
+      'text',
     ]);
     expect(r.exitCode).toBeUndefined();
     expect(r.stdout).toContain('Credit Card (CREDIT)');
@@ -168,7 +179,11 @@ describe('billing payment-method list — normal data', () => {
 
   it('TEXT format: outputs total count in footer', async () => {
     const r = await runCommand(buildList, [
-      'billing', 'payment-method', 'list', '--format', 'text',
+      'billing',
+      'payment-method',
+      'list',
+      '--format',
+      'text',
     ]);
     expect(r.stdout).toMatch(/TOTAL:\s*2/i);
   });
@@ -185,7 +200,11 @@ describe('billing payment-method list — VALID status filtering', () => {
 
   it('TEXT format: only shows VALID payment methods', async () => {
     const r = await runCommand(buildList, [
-      'billing', 'payment-method', 'list', '--format', 'text',
+      'billing',
+      'payment-method',
+      'list',
+      '--format',
+      'text',
     ]);
     expect(r.stdout).toContain('Credit Card (CREDIT)');
     expect(r.stdout).not.toContain('Credit Card (DEBIT)');
@@ -194,14 +213,22 @@ describe('billing payment-method list — VALID status filtering', () => {
 
   it('TEXT format: total count reflects only VALID items', async () => {
     const r = await runCommand(buildList, [
-      'billing', 'payment-method', 'list', '--format', 'text',
+      'billing',
+      'payment-method',
+      'list',
+      '--format',
+      'text',
     ]);
     expect(r.stdout).toMatch(/TOTAL:\s*1/i);
   });
 
   it('JSON format: only includes VALID payment methods', async () => {
     const r = await runCommand(buildList, [
-      'billing', 'payment-method', 'list', '--format', 'json',
+      'billing',
+      'payment-method',
+      'list',
+      '--format',
+      'json',
     ]);
     const payload = JSON.parse(r.stdout);
     expect(payload.items).toHaveLength(1);
@@ -221,7 +248,11 @@ describe('billing payment-method list — empty state', () => {
 
   it('TEXT format: shows empty state prompt', async () => {
     const r = await runCommand(buildList, [
-      'billing', 'payment-method', 'list', '--format', 'text',
+      'billing',
+      'payment-method',
+      'list',
+      '--format',
+      'text',
     ]);
     expect(r.exitCode).toBeUndefined();
     expect(r.stdout).toContain('No payment methods found');
@@ -229,7 +260,11 @@ describe('billing payment-method list — empty state', () => {
 
   it('JSON format: outputs items=[]', async () => {
     const r = await runCommand(buildList, [
-      'billing', 'payment-method', 'list', '--format', 'json',
+      'billing',
+      'payment-method',
+      'list',
+      '--format',
+      'json',
     ]);
     const payload = JSON.parse(r.stdout);
     expect(payload).toMatchObject({ items: [] });
@@ -244,7 +279,11 @@ describe('billing payment-method list — CardBrand merge', () => {
   it('TEXT: merges CardBrand into Type as "PaymentTypeName (CardBrand)"', async () => {
     holder.billingService.getOuterPaymentMethods.mockResolvedValue(TWO_VALID_METHODS_RESULT);
     const r = await runCommand(buildList, [
-      'billing', 'payment-method', 'list', '--format', 'text',
+      'billing',
+      'payment-method',
+      'list',
+      '--format',
+      'text',
     ]);
     expect(r.stdout).toContain('Credit Card (CREDIT)');
     expect(r.stdout).toContain('Credit Card (DEBIT)');
@@ -261,7 +300,11 @@ describe('billing payment-method list — CardBrand merge', () => {
       ],
     });
     const r = await runCommand(buildList, [
-      'billing', 'payment-method', 'list', '--format', 'text',
+      'billing',
+      'payment-method',
+      'list',
+      '--format',
+      'text',
     ]);
     expect(r.stdout).toContain('PayTestType');
     expect(r.stdout).not.toContain('PayTestType (');
@@ -280,7 +323,11 @@ describe('billing payment-method list — table format (Ink)', () => {
   it('TABLE format: calls renderWithInk for styled output', async () => {
     const { renderWithInk } = await import('../../../../src/ui/render.js');
     const r = await runCommand(buildList, [
-      'billing', 'payment-method', 'list', '--format', 'table',
+      'billing',
+      'payment-method',
+      'list',
+      '--format',
+      'table',
     ]);
     expect(r.exitCode).toBeUndefined();
     expect(renderWithInk).toHaveBeenCalled();
@@ -288,7 +335,11 @@ describe('billing payment-method list — table format (Ink)', () => {
 
   it('TABLE format: does not produce console output', async () => {
     const r = await runCommand(buildList, [
-      'billing', 'payment-method', 'list', '--format', 'table',
+      'billing',
+      'payment-method',
+      'list',
+      '--format',
+      'table',
     ]);
     expect(r.stdout).toBe('');
   });
@@ -296,7 +347,11 @@ describe('billing payment-method list — table format (Ink)', () => {
   it('TABLE format: shows empty hint when no methods', async () => {
     holder.billingService.getOuterPaymentMethods.mockResolvedValue(EMPTY_RESULT);
     const r = await runCommand(buildList, [
-      'billing', 'payment-method', 'list', '--format', 'table',
+      'billing',
+      'payment-method',
+      'list',
+      '--format',
+      'table',
     ]);
     expect(r.stdout).toContain('No payment methods found');
   });
@@ -309,9 +364,7 @@ describe('billing payment-method list — table format (Ink)', () => {
 describe('billing payment-method list — service call', () => {
   it('calls getOuterPaymentMethods without arguments', async () => {
     holder.billingService.getOuterPaymentMethods.mockResolvedValue(EMPTY_RESULT);
-    await runCommand(buildList, [
-      'billing', 'payment-method', 'list', '--format', 'json',
-    ]);
+    await runCommand(buildList, ['billing', 'payment-method', 'list', '--format', 'json']);
     expect(holder.billingService.getOuterPaymentMethods).toHaveBeenCalledTimes(1);
     expect(holder.billingService.getOuterPaymentMethods).toHaveBeenCalledWith();
   });
@@ -324,9 +377,7 @@ describe('billing payment-method list — service call', () => {
 describe('billing payment-method list — authentication', () => {
   it('calls ensureAuthenticated before fetching data', async () => {
     holder.billingService.getOuterPaymentMethods.mockResolvedValue(EMPTY_RESULT);
-    await runCommand(buildList, [
-      'billing', 'payment-method', 'list', '--format', 'json',
-    ]);
+    await runCommand(buildList, ['billing', 'payment-method', 'list', '--format', 'json']);
     expect(ensureAuthenticatedMock).toHaveBeenCalled();
   });
 });

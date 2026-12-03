@@ -14,7 +14,10 @@ import { describe, it, expect } from 'vitest';
 import { render } from 'ink-testing-library';
 import stripAnsi from 'strip-ansi';
 import { UsageLogsInk } from '../../src/ui/UsageLogs.js';
-import type { UsageLogsViewModel, UsageLogRowViewModel } from '../../src/view-models/usage/index.js';
+import type {
+  UsageLogsViewModel,
+  UsageLogRowViewModel,
+} from '../../src/view-models/usage/index.js';
 
 function frame(el: React.ReactElement): string {
   const { lastFrame } = render(el);
@@ -67,9 +70,7 @@ describe('UsageLogsInk', () => {
   });
 
   it('renders empty usage as a single em-dash', () => {
-    const out = frame(
-      <UsageLogsInk vm={vm({ items: [row({ usage: '—' })] })} />,
-    );
+    const out = frame(<UsageLogsInk vm={vm({ items: [row({ usage: '—' })] })} />);
     expect(out).toContain('—');
   });
 
@@ -77,9 +78,7 @@ describe('UsageLogsInk', () => {
     const out = frame(
       <UsageLogsInk
         vm={vm({
-          items: [
-            row({ statusCode: 429, statusColor: 'yellow', errorCode: 'Throttling.User' }),
-          ],
+          items: [row({ statusCode: 429, statusColor: 'yellow', errorCode: 'Throttling.User' })],
         })}
       />,
     );
@@ -97,7 +96,9 @@ describe('UsageLogsInk', () => {
       row({ requestId: `req-${i}`, statusCode: 200, model: `qwen3.6-plus` }),
     );
     const out = frame(
-      <UsageLogsInk vm={vm({ totalCount: 47, page: 1, pageSize: 20, pageCount: 3, items: manyRows })} />,
+      <UsageLogsInk
+        vm={vm({ totalCount: 47, page: 1, pageSize: 20, pageCount: 3, items: manyRows })}
+      />,
     );
     // Footer must communicate at least totalCount or page progress
     expect(out).toMatch(/47|1\s*\/\s*3|page/i);

@@ -191,18 +191,27 @@ describe('FileCache', () => {
     });
 
     it('should return null when ttlMs is 0 (disabled)', () => {
-      setFileCacheContextResolver(() => ({ endpoint: 'https://mock-api.test.qwencloud.com', ttlMs: 0 }));
+      setFileCacheContextResolver(() => ({
+        endpoint: 'https://mock-api.test.qwencloud.com',
+        ttlMs: 0,
+      }));
       expect(fileCache.get(CacheKeys.MODELS_RAW_LIST)).toBeNull();
     });
 
     it('should return null when file does not exist', () => {
-      setFileCacheContextResolver(() => ({ endpoint: 'https://mock-api.test.qwencloud.com', ttlMs: 60000 }));
+      setFileCacheContextResolver(() => ({
+        endpoint: 'https://mock-api.test.qwencloud.com',
+        ttlMs: 60000,
+      }));
       fsMock.existsSync.mockReturnValue(false);
       expect(fileCache.get(CacheKeys.MODELS_RAW_LIST)).toBeNull();
     });
 
     it('should return null when file read throws', () => {
-      setFileCacheContextResolver(() => ({ endpoint: 'https://mock-api.test.qwencloud.com', ttlMs: 60000 }));
+      setFileCacheContextResolver(() => ({
+        endpoint: 'https://mock-api.test.qwencloud.com',
+        ttlMs: 60000,
+      }));
       fsMock.existsSync.mockReturnValue(true);
       fsMock.readFileSync.mockImplementation(() => {
         throw new Error('EACCES');
@@ -211,7 +220,10 @@ describe('FileCache', () => {
     });
 
     it('should return null and unlink when JSON is invalid', () => {
-      setFileCacheContextResolver(() => ({ endpoint: 'https://mock-api.test.qwencloud.com', ttlMs: 60000 }));
+      setFileCacheContextResolver(() => ({
+        endpoint: 'https://mock-api.test.qwencloud.com',
+        ttlMs: 60000,
+      }));
       fsMock.existsSync.mockReturnValue(true);
       fsMock.readFileSync.mockReturnValue('not valid json {{');
       fsMock.unlinkSync.mockImplementation(() => {});
@@ -221,45 +233,60 @@ describe('FileCache', () => {
     });
 
     it('should return null for schema version mismatch', () => {
-      setFileCacheContextResolver(() => ({ endpoint: 'https://mock-api.test.qwencloud.com', ttlMs: 60000 }));
-      fsMock.existsSync.mockReturnValue(true);
-      fsMock.readFileSync.mockReturnValue(JSON.stringify({
-        schemaVersion: 999,
-        key: CacheKeys.MODELS_RAW_LIST,
+      setFileCacheContextResolver(() => ({
         endpoint: 'https://mock-api.test.qwencloud.com',
-        expiresAt: Date.now() + 60000,
-        data: [],
+        ttlMs: 60000,
       }));
+      fsMock.existsSync.mockReturnValue(true);
+      fsMock.readFileSync.mockReturnValue(
+        JSON.stringify({
+          schemaVersion: 999,
+          key: CacheKeys.MODELS_RAW_LIST,
+          endpoint: 'https://mock-api.test.qwencloud.com',
+          expiresAt: Date.now() + 60000,
+          data: [],
+        }),
+      );
       fsMock.unlinkSync.mockImplementation(() => {});
 
       expect(fileCache.get(CacheKeys.MODELS_RAW_LIST)).toBeNull();
     });
 
     it('should return null for key mismatch', () => {
-      setFileCacheContextResolver(() => ({ endpoint: 'https://mock-api.test.qwencloud.com', ttlMs: 60000 }));
-      fsMock.existsSync.mockReturnValue(true);
-      fsMock.readFileSync.mockReturnValue(JSON.stringify({
-        schemaVersion: FILE_CACHE_SCHEMA_VERSION,
-        key: 'wrong:key',
+      setFileCacheContextResolver(() => ({
         endpoint: 'https://mock-api.test.qwencloud.com',
-        expiresAt: Date.now() + 60000,
-        data: [],
+        ttlMs: 60000,
       }));
+      fsMock.existsSync.mockReturnValue(true);
+      fsMock.readFileSync.mockReturnValue(
+        JSON.stringify({
+          schemaVersion: FILE_CACHE_SCHEMA_VERSION,
+          key: 'wrong:key',
+          endpoint: 'https://mock-api.test.qwencloud.com',
+          expiresAt: Date.now() + 60000,
+          data: [],
+        }),
+      );
       fsMock.unlinkSync.mockImplementation(() => {});
 
       expect(fileCache.get(CacheKeys.MODELS_RAW_LIST)).toBeNull();
     });
 
     it('should return null for endpoint mismatch', () => {
-      setFileCacheContextResolver(() => ({ endpoint: 'https://mock-api.test.qwencloud.com', ttlMs: 60000 }));
-      fsMock.existsSync.mockReturnValue(true);
-      fsMock.readFileSync.mockReturnValue(JSON.stringify({
-        schemaVersion: FILE_CACHE_SCHEMA_VERSION,
-        key: CacheKeys.MODELS_RAW_LIST,
-        endpoint: 'https://other-endpoint.test.qwencloud.com',
-        expiresAt: Date.now() + 60000,
-        data: [],
+      setFileCacheContextResolver(() => ({
+        endpoint: 'https://mock-api.test.qwencloud.com',
+        ttlMs: 60000,
       }));
+      fsMock.existsSync.mockReturnValue(true);
+      fsMock.readFileSync.mockReturnValue(
+        JSON.stringify({
+          schemaVersion: FILE_CACHE_SCHEMA_VERSION,
+          key: CacheKeys.MODELS_RAW_LIST,
+          endpoint: 'https://other-endpoint.test.qwencloud.com',
+          expiresAt: Date.now() + 60000,
+          data: [],
+        }),
+      );
       fsMock.unlinkSync.mockImplementation(() => {});
 
       expect(fileCache.get(CacheKeys.MODELS_RAW_LIST)).toBeNull();
@@ -267,15 +294,20 @@ describe('FileCache', () => {
     });
 
     it('should return null for expired entry', () => {
-      setFileCacheContextResolver(() => ({ endpoint: 'https://mock-api.test.qwencloud.com', ttlMs: 60000 }));
-      fsMock.existsSync.mockReturnValue(true);
-      fsMock.readFileSync.mockReturnValue(JSON.stringify({
-        schemaVersion: FILE_CACHE_SCHEMA_VERSION,
-        key: CacheKeys.MODELS_RAW_LIST,
+      setFileCacheContextResolver(() => ({
         endpoint: 'https://mock-api.test.qwencloud.com',
-        expiresAt: Date.now() - 1000,
-        data: [],
+        ttlMs: 60000,
       }));
+      fsMock.existsSync.mockReturnValue(true);
+      fsMock.readFileSync.mockReturnValue(
+        JSON.stringify({
+          schemaVersion: FILE_CACHE_SCHEMA_VERSION,
+          key: CacheKeys.MODELS_RAW_LIST,
+          endpoint: 'https://mock-api.test.qwencloud.com',
+          expiresAt: Date.now() - 1000,
+          data: [],
+        }),
+      );
       fsMock.unlinkSync.mockImplementation(() => {});
 
       expect(fileCache.get(CacheKeys.MODELS_RAW_LIST)).toBeNull();
@@ -284,18 +316,23 @@ describe('FileCache', () => {
 
     it('should return data for valid non-expired entry', () => {
       const testData = [{ id: 'model-1', name: 'Test Model' }];
-      setFileCacheContextResolver(() => ({ endpoint: 'https://mock-api.test.qwencloud.com', ttlMs: 60000 }));
-      fsMock.existsSync.mockReturnValue(true);
-      fsMock.readFileSync.mockReturnValue(JSON.stringify({
-        schemaVersion: FILE_CACHE_SCHEMA_VERSION,
-        cliVersion: '1.0.0',
-        key: CacheKeys.MODELS_RAW_LIST,
+      setFileCacheContextResolver(() => ({
         endpoint: 'https://mock-api.test.qwencloud.com',
-        createdAt: Date.now(),
-        expiresAt: Date.now() + 60000,
         ttlMs: 60000,
-        data: testData,
       }));
+      fsMock.existsSync.mockReturnValue(true);
+      fsMock.readFileSync.mockReturnValue(
+        JSON.stringify({
+          schemaVersion: FILE_CACHE_SCHEMA_VERSION,
+          cliVersion: '1.0.0',
+          key: CacheKeys.MODELS_RAW_LIST,
+          endpoint: 'https://mock-api.test.qwencloud.com',
+          createdAt: Date.now(),
+          expiresAt: Date.now() + 60000,
+          ttlMs: 60000,
+          data: testData,
+        }),
+      );
 
       expect(fileCache.get(CacheKeys.MODELS_RAW_LIST)).toEqual(testData);
     });
@@ -316,13 +353,19 @@ describe('FileCache', () => {
     });
 
     it('should skip write when ttlMs is 0', () => {
-      setFileCacheContextResolver(() => ({ endpoint: 'https://mock-api.test.qwencloud.com', ttlMs: 0 }));
+      setFileCacheContextResolver(() => ({
+        endpoint: 'https://mock-api.test.qwencloud.com',
+        ttlMs: 0,
+      }));
       fileCache.set(CacheKeys.MODELS_RAW_LIST, []);
       expect(fsMock.writeFileSync).not.toHaveBeenCalled();
     });
 
     it('should create directory if it does not exist', () => {
-      setFileCacheContextResolver(() => ({ endpoint: 'https://mock-api.test.qwencloud.com', ttlMs: 60000 }));
+      setFileCacheContextResolver(() => ({
+        endpoint: 'https://mock-api.test.qwencloud.com',
+        ttlMs: 60000,
+      }));
       fsMock.existsSync.mockReturnValue(false);
       fsMock.mkdirSync.mockImplementation(() => undefined);
       fsMock.writeFileSync.mockImplementation(() => {});
@@ -334,7 +377,10 @@ describe('FileCache', () => {
     });
 
     it('should write tmp file and rename atomically', () => {
-      setFileCacheContextResolver(() => ({ endpoint: 'https://mock-api.test.qwencloud.com', ttlMs: 60000 }));
+      setFileCacheContextResolver(() => ({
+        endpoint: 'https://mock-api.test.qwencloud.com',
+        ttlMs: 60000,
+      }));
       fsMock.existsSync.mockReturnValue(true);
       fsMock.writeFileSync.mockImplementation(() => {});
       fsMock.renameSync.mockImplementation(() => {});
@@ -348,7 +394,10 @@ describe('FileCache', () => {
     });
 
     it('should swallow write errors gracefully', () => {
-      setFileCacheContextResolver(() => ({ endpoint: 'https://mock-api.test.qwencloud.com', ttlMs: 60000 }));
+      setFileCacheContextResolver(() => ({
+        endpoint: 'https://mock-api.test.qwencloud.com',
+        ttlMs: 60000,
+      }));
       fsMock.existsSync.mockReturnValue(true);
       fsMock.writeFileSync.mockImplementation(() => {
         throw new Error('ENOSPC');
@@ -359,7 +408,10 @@ describe('FileCache', () => {
     });
 
     it('should swallow mkdirSync errors gracefully', () => {
-      setFileCacheContextResolver(() => ({ endpoint: 'https://mock-api.test.qwencloud.com', ttlMs: 60000 }));
+      setFileCacheContextResolver(() => ({
+        endpoint: 'https://mock-api.test.qwencloud.com',
+        ttlMs: 60000,
+      }));
       fsMock.existsSync.mockReturnValue(false);
       fsMock.mkdirSync.mockImplementation(() => {
         throw new Error('EACCES');

@@ -61,10 +61,10 @@ describe('Token Plan command help', () => {
     expect(result.stdout).toContain('Usage');
     expect(result.stdout).toContain('list');
     expect(result.stdout).toContain('status');
+    expect(result.stdout).toContain('addons');
     expect(result.stdout).toContain(
       'Show Token Plan subscriptions, validity, auto-renewal and remaining quotas.',
     );
-    expect(result.stdout).not.toContain('addons');
   });
 
   it('documents the public catalog, supported cycles, defaults and examples', async () => {
@@ -125,7 +125,7 @@ describe('Token Plan command help', () => {
     );
     expect(result.stdout).not.toContain('JSON output:');
     expect(result.stdout).not.toContain('Collections may be empty or omitted');
-    expect(result.stdout).not.toMatch(/\n\n\n    Individual results/);
+    expect(result.stdout).not.toMatch(/\n\n\n {4}Individual results/);
   });
 
   it.each([40, 60, 120])('aligns status explanations at %s columns', async (columns) => {
@@ -142,7 +142,7 @@ describe('Token Plan command help', () => {
         'endAt is subscription validity; resetAt is the Credit reset time.',
       );
       for (const line of explanations.split('\n').filter(Boolean)) {
-        expect(line).toMatch(/^    \S/);
+        expect(line).toMatch(/^ {4}\S/);
         expect(line.length).toBeLessThanOrEqual(Math.min(80, columns - 1));
       }
     } finally {

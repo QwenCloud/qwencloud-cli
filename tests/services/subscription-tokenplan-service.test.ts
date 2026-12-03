@@ -72,6 +72,24 @@ function makeMockApiClient(): MockApiClient {
 /** Per-action success payload factory. */
 function defaultSuccess(action: string): Record<string, unknown> {
   switch (action) {
+    case 'GetSubscriptionSeatDetails':
+      return {
+        Success: true,
+        Data: {
+          Items: Array.from({ length: 11 }, (_, index) => ({
+            InstanceCode: `mock-seat-${index}`,
+            SpecType: index < 7 ? 'standard' : 'pro',
+            Status: 'NORMAL',
+            AssignedStatus: 'ASSIGNED',
+            EquityList: [
+              { EquityType: 'CREDITS', CycleTotalValue: '25000', CycleSurplusValue: '20000' },
+            ],
+          })),
+          PageNo: 1,
+          PageSize: 100,
+          Total: 11,
+        },
+      };
     case 'GetSubscriptionDetail':
       return {
         Data: {

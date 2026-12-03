@@ -1,5 +1,8 @@
 import type { UsageLimit } from '../../types/billing-extra.js';
-import { CURRENCY_CODE, formatMoney, NA, type ViewContext } from './shared.js';
+import { CURRENCY_CODE, NA, type ViewContext } from './shared.js';
+
+export const PAYG_LIMIT_NOTE =
+  'This limit applies to pay-as-you-go charges only, excluding subscription fees.';
 
 export interface BillingLimitFieldViewModel {
   label: string;
@@ -20,13 +23,12 @@ const STATUS_LABEL: Record<string, string> = {
   unknown: 'Unknown',
 };
 
-function formatAlertThreshold(raw: string): string {
+function formatAlertThreshold(raw: string | null): string {
   if (raw == null) return NA;
   const trimmed = String(raw).trim();
   if (trimmed.length === 0) return NA;
   const n = Number(trimmed);
   if (!Number.isFinite(n)) return NA;
-  // Zero is a meaningful "no warning fired" signal — render as 0% not em-dash.
   return `${trimmed}%`;
 }
 
@@ -37,12 +39,18 @@ export function buildBillingLimitViewModel(
   const statusLabel = STATUS_LABEL[data.status] ?? data.status ?? 'Unknown';
   const fields: BillingLimitFieldViewModel[] = [
     { label: 'Status', value: statusLabel },
-    { label: 'Limit', value: formatMoney(data.limitAmount, ctx) },
+    {
+      label: 'Limit',
+      value:
+        data.limitAmount != null && /^-?\d+(?:\.\d+)?$/.test(data.limitAmount)
+          ? data.limitAmount
+          : NA,
+    },
     { label: 'Alert threshold', value: formatAlertThreshold(data.alertThreshold) },
   ];
   return {
     fields,
-    currency: ctx.currency || CURRENCY_CODE,
+    currency: data.currency || ctx.currency || CURRENCY_CODE,
     statusRaw: data.status,
   };
 }

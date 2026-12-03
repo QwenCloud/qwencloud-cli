@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { getErrorVerbosity } from '../../src/utils/verbosity.ts';
+import { getErrorVerbosity } from '../../src/utils/verbosity.js';
 
 describe('getErrorVerbosity', () => {
   let original: string | undefined;

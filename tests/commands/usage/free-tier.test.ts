@@ -61,8 +61,26 @@ describe('usage free-tier command (one-shot)', () => {
         getUsageSummary: async () => ({
           period: { from: '2026-04-01', to: '2026-04-20' },
           free_tier: [
-            { model_id: 'qwen3-max', quota: { remaining: 500_000, total: 1_000_000, unit: 'tokens', used_pct: 50, resetDate: null } },
-            { model_id: 'qwen3-mini', quota: { remaining: 0, total: 100_000, unit: 'tokens', used_pct: 100, resetDate: null } },
+            {
+              model_id: 'qwen3-max',
+              quota: {
+                remaining: 500_000,
+                total: 1_000_000,
+                unit: 'tokens',
+                used_pct: 50,
+                resetDate: null,
+              },
+            },
+            {
+              model_id: 'qwen3-mini',
+              quota: {
+                remaining: 0,
+                total: 100_000,
+                unit: 'tokens',
+                used_pct: 100,
+                resetDate: null,
+              },
+            },
           ],
           coding_plan: { subscribed: false },
           token_plan: { subscribed: false },
@@ -88,7 +106,16 @@ describe('usage free-tier command (one-shot)', () => {
         getUsageSummary: async () => ({
           period: { from: '2026-04-01', to: '2026-04-20' },
           free_tier: [
-            { model_id: 'qwen3-max', quota: { remaining: 500_000, total: 1_000_000, unit: 'tokens', used_pct: 50, resetDate: null } },
+            {
+              model_id: 'qwen3-max',
+              quota: {
+                remaining: 500_000,
+                total: 1_000_000,
+                unit: 'tokens',
+                used_pct: 50,
+                resetDate: null,
+              },
+            },
           ],
           coding_plan: { subscribed: false },
           token_plan: { subscribed: false },
@@ -162,15 +189,30 @@ describe('usage free-tier command (one-shot)', () => {
   // branches) in free-tier.tsx get executed.
   describe('Ink rendering (table mode)', () => {
     const originalIsTTY = process.stdout.isTTY;
-    beforeEach(() => { Object.defineProperty(process.stdout, 'isTTY', { value: true, writable: true, configurable: true }); });
-    afterEach(() => { Object.defineProperty(process.stdout, 'isTTY', { value: originalIsTTY, writable: true, configurable: true }); });
+    beforeEach(() => {
+      Object.defineProperty(process.stdout, 'isTTY', {
+        value: true,
+        writable: true,
+        configurable: true,
+      });
+    });
+    afterEach(() => {
+      Object.defineProperty(process.stdout, 'isTTY', {
+        value: originalIsTTY,
+        writable: true,
+        configurable: true,
+      });
+    });
     it('builds rows + invokes renderInteractive for non-empty free_tier (mixes isFreeOnly and normal)', async () => {
       holder.client = makeMockApiClient({
         getUsageSummary: async () => ({
           period: { from: '2026-04-01', to: '2026-04-20' },
           free_tier: [
             // normal row with quota
-            { model_id: 'qwen-with-quota', quota: { remaining: 800, total: 1000, unit: 'tokens', used_pct: 20 } } as any,
+            {
+              model_id: 'qwen-with-quota',
+              quota: { remaining: 800, total: 1000, unit: 'tokens', used_pct: 20 },
+            } as any,
             // isFreeOnly row (quota null)
             { model_id: 'qwen-free-only', quota: null } as any,
           ],
@@ -205,9 +247,18 @@ describe('usage free-tier command (one-shot)', () => {
         getUsageSummary: async () => ({
           period: { from: '2026-04-01', to: '2026-04-20' },
           free_tier: [
-            { model_id: 'm1', quota: { remaining: 100, total: 1000, unit: 'tokens', used_pct: 90 } } as any,
-            { model_id: 'm2', quota: { remaining: 500, total: 1000, unit: 'tokens', used_pct: 50 } } as any,
-            { model_id: 'm3', quota: { remaining: 800, total: 1000, unit: 'tokens', used_pct: 20 } } as any,
+            {
+              model_id: 'm1',
+              quota: { remaining: 100, total: 1000, unit: 'tokens', used_pct: 90 },
+            } as any,
+            {
+              model_id: 'm2',
+              quota: { remaining: 500, total: 1000, unit: 'tokens', used_pct: 50 },
+            } as any,
+            {
+              model_id: 'm3',
+              quota: { remaining: 800, total: 1000, unit: 'tokens', used_pct: 20 },
+            } as any,
           ],
           coding_plan: { subscribed: false },
           token_plan: { subscribed: false },

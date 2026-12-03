@@ -54,6 +54,16 @@ describe('isSubsequence', () => {
 // ── Tab completer ────────────────────────────────────────────────────
 
 describe('tabCompleter', () => {
+  it('offers seat lifecycle statuses without changing Usage status choices', () => {
+    expect(tabCompleter('subscription tokenplan seats --status ')[0]).toEqual([
+      'active',
+      'expired',
+      'refunded',
+      'all',
+    ]);
+    expect(tabCompleter('subscription tokenplan seats --')[0]).toContain('--status');
+    expect(tabCompleter('usage logs --status ')[0]).toEqual(['0', '2xx', '4xx', '5xx']);
+  });
   it('empty line → all top commands', () => {
     const [completions, partial] = tabCompleter('');
     expect(completions).toEqual(TOP_COMMANDS);

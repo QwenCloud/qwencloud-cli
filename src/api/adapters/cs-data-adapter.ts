@@ -8,7 +8,10 @@ import {
   API_TOKENPLAN_SOLO_USAGE,
   API_TOKENPLAN_SUPPORTED_MODELS,
   API_TOKENPLAN_MODEL_PROVIDERS,
+  API_TOKENPLAN_SOLO_ADDONS,
   API_VERSION_GATEWAY,
+  API_KEY_LIST,
+  API_GATEWAY_CONSOLE_SITES,
 } from '../../types/api-routes.js';
 import { CliError } from '../../utils/errors.js';
 import { site } from '../../site.js';
@@ -18,6 +21,7 @@ export interface CsDataRequestOptions {
   data?: Record<string, unknown>;
   endpoint?: string;
   authMode?: 'required' | 'none';
+  region?: string;
 }
 
 export class CsDataAuthenticationError extends CliError {
@@ -39,12 +43,21 @@ function record(value: unknown, label: string): Record<string, unknown> {
 }
 
 export function buildCsDataRequest(input: CsDataRequestOptions): RequestOptions {
+  const region = input.region ?? site.defaults.region;
+  if (
+    input.region !== undefined &&
+    (input.api !== API_KEY_LIST || ![site.defaults.region, 'cn-beijing'].includes(region))
+  ) {
+    throw new GatewayShapeError('Unsupported regional cs-data API');
+  }
   if (
     input.api !== API_TOKENPLAN_SOLO_SUBSCRIPTION &&
     input.api !== API_TOKENPLAN_SOLO_QUOTA_CONFIG &&
     input.api !== API_TOKENPLAN_SOLO_USAGE &&
     input.api !== API_TOKENPLAN_SUPPORTED_MODELS &&
-    input.api !== API_TOKENPLAN_MODEL_PROVIDERS
+    input.api !== API_TOKENPLAN_MODEL_PROVIDERS &&
+    input.api !== API_TOKENPLAN_SOLO_ADDONS &&
+    input.api !== API_KEY_LIST
   ) {
     throw new GatewayShapeError('Unsupported cs-data API');
   }
@@ -60,10 +73,28 @@ export function buildCsDataRequest(input: CsDataRequestOptions): RequestOptions 
   }
   const data = input.data === undefined ? {} : record(input.data, 'parameters');
   let validParameters = Object.keys(data).length === 0;
-  if (input.api === API_TOKENPLAN_SOLO_SUBSCRIPTION) {
+  if (input.api === API_KEY_LIST) {
+    validParameters =
+      Object.keys(data).length === 2 &&
+      Number.isSafeInteger(data.pageNo) &&
+      Number(data.pageNo) >= 1 &&
+      data.pageSize === 100;
+  } else if (input.api === API_TOKENPLAN_SOLO_SUBSCRIPTION) {
     validParameters =
       Object.keys(data).length === 1 &&
       data.commodityCode === site.features.tokenPlanCommodityCodes.soloBuy;
+  } else if (input.api === API_TOKENPLAN_SOLO_ADDONS) {
+    validParameters =
+      Object.keys(data).length === 4 &&
+      data.commodityCode === site.features.tokenPlanCommodityCodes.soloAddon &&
+      Array.isArray(data.status) &&
+      data.status.length === 1 &&
+      data.status[0] === 'ACTIVE' &&
+      Number.isSafeInteger(data.pageNum) &&
+      Number(data.pageNum) >= 1 &&
+      Number.isSafeInteger(data.pageSize) &&
+      Number(data.pageSize) >= 1 &&
+      Number(data.pageSize) <= 50;
   } else if (input.api === API_TOKENPLAN_SUPPORTED_MODELS) {
     const query = record(data.input, 'model query');
     validParameters =
@@ -106,14 +137,14 @@ export function buildCsDataRequest(input: CsDataRequestOptions): RequestOptions 
     Api: input.api,
     V: API_VERSION_GATEWAY,
     Data: {
-      ...data,
+      ...(input.api === API_KEY_LIST ? { reqDTO: data } : data),
       cornerstoneParam: {
         protocol: 'V2',
         console: 'ONE_CONSOLE',
         xsp_lang: site.defaults.language,
         productCode: 'p_efm',
         switchUserType: 3,
-        consoleSite: 'QWENCLOUD',
+        consoleSite: API_GATEWAY_CONSOLE_SITES[region],
       },
     },
   };
@@ -123,7 +154,7 @@ export function buildCsDataRequest(input: CsDataRequestOptions): RequestOptions 
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       params: JSON.stringify(params),
-      region: site.defaults.region,
+      region,
     }).toString(),
     authMode,
     context: 'cs-data',
@@ -154,6 +185,16 @@ export function unwrapCsDataResponse(raw: unknown, api?: string): unknown {
     throw new GatewayShapeError('cs-data response missing successful ret');
   }
   const business = record(payload.data, 'business envelope');
+  if (api === API_KEY_LIST) {
+    if (
+      business.success !== true ||
+      business.failed === true ||
+      ('code' in business && !['SUCCESS', '200'].includes(String(business.code)))
+    ) {
+      throw new GatewayShapeError('cs-data metadata response did not confirm success');
+    }
+    return business;
+  }
   const expectedCode =
     api === API_TOKENPLAN_SUPPORTED_MODELS || api === API_TOKENPLAN_MODEL_PROVIDERS
       ? '200'

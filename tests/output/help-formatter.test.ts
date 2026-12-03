@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Command } from 'commander';
 
-const ANSI_ESCAPE_REGEX = /\x1b\[/;
+const ANSI_ESCAPE_REGEX = new RegExp(String.fromCharCode(27) + '\\[');
 
 describe('help formatter color mode', () => {
   afterEach(() => {
@@ -91,7 +91,10 @@ describe('help formatter — positional Arguments rendering (commands with subco
    * The command is attached to a root program so the formatter treats it as a
    * level-1 command (`<subcommand>` usage).
    */
-  async function buildPositionalShape(): Promise<{ formatHelp: (cmd: Command) => string; cmd: Command }> {
+  async function buildPositionalShape(): Promise<{
+    formatHelp: (cmd: Command) => string;
+    cmd: Command;
+  }> {
     const { formatHelp } = await import('../../src/output/help-formatter.js');
     const { setLongDescription } = await import('../../src/utils/commander-helpers.js');
 
@@ -160,9 +163,6 @@ describe('help formatter — positional Arguments rendering (commands with subco
     const out = formatHelp(cmd);
 
     expect(out).not.toContain('Arguments:');
-    // Usage is unchanged: still `<subcommand> [flags]`, with no positional token
-    // inserted before `<subcommand>`. Asserting the exact suffix is the tightest
-    // regression guard against H-4 leaking a positional placeholder here.
     const usageLine = out.split('\n').find((l) => l.includes('Usage:')) ?? '';
     expect(usageLine.trim()).toBe('Usage: qwencloud config <subcommand> [flags]');
   });
@@ -184,5 +184,69 @@ describe('help formatter — positional Arguments rendering (commands with subco
     // Undescribed positional → no Arguments block.
     expect(out).not.toContain('Arguments:');
     // Usage may still surface the positional token, but the Arguments table is suppressed.
+  });
+});
+
+describe('billing payg-breakdown help examples', () => {
+  beforeEach(() => {
+    vi.resetModules();
+  });
+
+  afterEach(() => {
+    vi.resetModules();
+  });
+
+  it.each([
+    {
+      mode: 'one-shot',
+      repl: false,
+      examples: [
+        'qwencloud billing payg-breakdown --granularity month',
+        'qwencloud billing payg-breakdown --granularity day',
+      ],
+    },
+    {
+      mode: 'REPL',
+      repl: true,
+      examples: [
+        'billing payg-breakdown --granularity month',
+        'billing payg-breakdown --granularity day',
+      ],
+    },
+  ])('prints runnable examples in $mode mode', async ({ repl, examples }) => {
+    const { setReplMode } = await import('../../src/utils/runtime-mode.js');
+    const { formatHelp } = await import('../../src/output/help-formatter.js');
+    const { registerBillingPaygBreakdownCommand } =
+      await import('../../src/commands/billing/payg-breakdown.js');
+    if (repl) setReplMode();
+
+    let stdout = '';
+    let stderr = '';
+    const program = new Command('qwencloud').configureHelp({ formatHelp }).configureOutput({
+      getOutHasColors: () => false,
+      writeOut: (text) => {
+        stdout += text;
+      },
+      writeErr: (text) => {
+        stderr += text;
+      },
+    });
+    const billing = program.command('billing');
+    const getClient = vi.fn(async () => {
+      throw new Error('Help must not create an API client');
+    });
+    registerBillingPaygBreakdownCommand(billing, getClient);
+    const command = billing.commands.find((candidate) => candidate.name() === 'payg-breakdown');
+    expect(command).toBeDefined();
+    command!.outputHelp();
+
+    expect(
+      stdout
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line.includes('billing payg-breakdown --granularity')),
+    ).toEqual(examples);
+    expect(stderr).toBe('');
+    expect(getClient).not.toHaveBeenCalled();
   });
 });

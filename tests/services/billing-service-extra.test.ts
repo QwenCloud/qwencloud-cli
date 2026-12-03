@@ -191,23 +191,25 @@ describe('BillingService.getConsumeBreakdown', () => {
   });
 
   it('aggregates tax into a single __tax__ row', async () => {
-    apiClient.callFlatApi.mockImplementation(async (opts: { params: { Filter?: { Dimensions: Array<{ SelectType: string }> } } }) => {
-      const selectType = opts.params?.Filter?.Dimensions?.[0]?.SelectType;
-      if (selectType === 'NOT') {
+    apiClient.callFlatApi.mockImplementation(
+      async (opts: { params: { Filter?: { Dimensions: Array<{ SelectType: string }> } } }) => {
+        const selectType = opts.params?.Filter?.Dimensions?.[0]?.SelectType;
+        if (selectType === 'NOT') {
+          return {
+            GroupByTotal: [
+              { Key: 'qwen-plus', Name: 'qwen-plus', Amount: '10.00' },
+              { Key: 'qwen-max', Name: 'qwen-max', Amount: '5.00' },
+            ],
+          };
+        }
         return {
           GroupByTotal: [
-            { Key: 'qwen-plus', Name: 'qwen-plus', Amount: '10.00' },
-            { Key: 'qwen-max', Name: 'qwen-max', Amount: '5.00' },
+            { Key: 'qwen-plus', Name: 'qwen-plus', Amount: '1.00' },
+            { Key: 'qwen-max', Name: 'qwen-max', Amount: '0.50' },
           ],
         };
-      }
-      return {
-        GroupByTotal: [
-          { Key: 'qwen-plus', Name: 'qwen-plus', Amount: '1.00' },
-          { Key: 'qwen-max', Name: 'qwen-max', Amount: '0.50' },
-        ],
-      };
-    });
+      },
+    );
     const result = await service.getConsumeBreakdown({
       from: '2026-04-01',
       to: '2026-04-30',
@@ -227,9 +229,7 @@ describe('BillingService.getConsumeBreakdown', () => {
 
   it('month granularity uses paired API calls with YYYYMM format', async () => {
     apiClient.callFlatApi.mockResolvedValue({
-      GroupByTotal: [
-        { Key: 'qwen-plus', Name: 'qwen-plus', Amount: '50.00' },
-      ],
+      GroupByTotal: [{ Key: 'qwen-plus', Name: 'qwen-plus', Amount: '50.00' }],
     });
     const result = await service.getConsumeBreakdown({
       from: '2026-01-01',
@@ -251,9 +251,7 @@ describe('BillingService.getConsumeBreakdown', () => {
 
   it('day granularity splits into monthly sub-ranges with paired calls', async () => {
     apiClient.callFlatApi.mockResolvedValue({
-      GroupByTotal: [
-        { Key: 'qwen-max', Name: 'qwen-max', Amount: '10.00' },
-      ],
+      GroupByTotal: [{ Key: 'qwen-max', Name: 'qwen-max', Amount: '10.00' }],
     });
     await service.getConsumeBreakdown({
       from: '2026-04-01',

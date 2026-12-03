@@ -29,7 +29,13 @@ const mockUsageService = {
 
 const mockAuthService = {
   getAuthStatus: vi.fn(async () => ({ authenticated: true })),
-  loginInit: vi.fn(async () => ({ token: 't', verification_url: '', expires_in: 600, interval: 5, auth_mode: 'pkce' })),
+  loginInit: vi.fn(async () => ({
+    token: 't',
+    verification_url: '',
+    expires_in: 600,
+    interval: 5,
+    auth_mode: 'pkce',
+  })),
   loginPoll: vi.fn(async () => ({ status: 'authorization_pending' })),
   logout: vi.fn(async () => {}),
 };
@@ -157,7 +163,9 @@ describe('createClient — service delegation', () => {
   it('delegates fetchDocContent to docsService', async () => {
     const client = await createClient();
     await client.fetchDocContent('https://docs.test.qwencloud.com/page');
-    expect(mockDocsService.fetchDocContent).toHaveBeenCalledWith('https://docs.test.qwencloud.com/page');
+    expect(mockDocsService.fetchDocContent).toHaveBeenCalledWith(
+      'https://docs.test.qwencloud.com/page',
+    );
   });
 
   it('delegates getAuthStatus to authService', async () => {
@@ -282,7 +290,9 @@ describe('createClient — ping (pingEndpoint)', () => {
   });
 
   it('returns reachable=true with latency when endpoint responds', async () => {
-    globalThis.fetch = vi.fn(async () => new Response('', { status: 200 })) as unknown as typeof fetch;
+    globalThis.fetch = vi.fn(
+      async () => new Response('', { status: 200 }),
+    ) as unknown as typeof fetch;
     const client = await createClient();
     const result = await client.ping();
     expect(result.reachable).toBe(true);

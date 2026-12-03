@@ -119,9 +119,7 @@ describe('mapFqInstanceToQuota', () => {
   });
 
   it('parses CurrentCycleEndTime to ISO 8601 UTC', () => {
-    const q = mapFqInstanceToQuota(
-      makeFq({ CurrentCycleEndTime: '2026-05-01T00:00:00Z' }),
-    );
+    const q = mapFqInstanceToQuota(makeFq({ CurrentCycleEndTime: '2026-05-01T00:00:00Z' }));
     expect(q.resetDate).toBe('2026-05-01T00:00:00.000Z');
   });
 
@@ -130,7 +128,9 @@ describe('mapFqInstanceToQuota', () => {
   });
 
   it('returns null resetDate when CurrentCycleEndTime is invalid', () => {
-    expect(mapFqInstanceToQuota(makeFq({ CurrentCycleEndTime: 'not-a-date' })).resetDate).toBeNull();
+    expect(
+      mapFqInstanceToQuota(makeFq({ CurrentCycleEndTime: 'not-a-date' })).resetDate,
+    ).toBeNull();
   });
 
   it('preserves status field (expire / exhaust)', () => {

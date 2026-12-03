@@ -1,18 +1,6 @@
 /**
- * Re-export integrity test for the view-models top-level bucket.
- *
- * iter-4 reorganises `src/view-models/{models,usage,doctor}.ts` into
- * sub-directories with their own `index.ts`. The TOP-level
- * `src/view-models/index.ts` must continue to re-export every value and
- * type listed in scope §3 — this is the contract that command/UI layers
- * import against.
- *
- * Two layers of assertion:
- *   1. Runtime: every value export is a function (would be `undefined` if
- *      the bucket forgot to re-export it).
- *   2. Compile-time: every type export is named in an `import type { ... }`
- *      statement, which fails `tsc --noEmit` if any name is missing or
- *      renamed.
+ * Verify the functions and types that commands and UI components import from
+ * the view-models entry point. The named type imports are checked by TypeScript.
  */
 import { describe, it, expect } from 'vitest';
 import * as ViewModels from '../../src/view-models/index.js';
@@ -79,7 +67,7 @@ describe('view-models bucket — value re-exports', () => {
 });
 
 describe('view-models bucket — type re-exports (compile-time)', () => {
-  it('exposes every type listed in scope §3', () => {
+  it('exposes the types imported by commands and UI components', () => {
     // The act of importing each type at the top of this file is the actual
     // assertion — `tsc --noEmit` fails if any name is missing. The runtime
     // body below uses each type in an unused declaration to keep linters
@@ -107,9 +95,27 @@ describe('view-models bucket — type re-exports (compile-time)', () => {
     const _doctorCheckVm: DoctorCheckViewModel | undefined = undefined;
     const _doctorCheck: DoctorCheck | undefined = undefined;
     _placeholders.push(
-      _row, _list, _detail, _pricing, _tool, _ctx, _ftSummary, _usageSummary,
-      _ftSection, _ftRow, _cpSection, _cpWindow, _paygSection, _paygRow,
-      _bdView, _bdCol, _bdRow, _bdTotal, _doctor, _doctorCheckVm, _doctorCheck,
+      _row,
+      _list,
+      _detail,
+      _pricing,
+      _tool,
+      _ctx,
+      _ftSummary,
+      _usageSummary,
+      _ftSection,
+      _ftRow,
+      _cpSection,
+      _cpWindow,
+      _paygSection,
+      _paygRow,
+      _bdView,
+      _bdCol,
+      _bdRow,
+      _bdTotal,
+      _doctor,
+      _doctorCheckVm,
+      _doctorCheck,
     );
     expect(_placeholders).toHaveLength(21);
   });

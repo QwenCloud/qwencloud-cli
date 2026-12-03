@@ -8,10 +8,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ApiClient } from '../../src/api/api-client.js';
-import type {
-  WorkspaceListResult,
-  WorkspaceLimitResult,
-} from '../../src/types/workspace.js';
+import type { WorkspaceListResult, WorkspaceLimitResult } from '../../src/types/workspace.js';
 import { WorkspaceService } from '../../src/services/workspace-service.js';
 
 interface MockApiClient {

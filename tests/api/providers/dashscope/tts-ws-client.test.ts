@@ -115,7 +115,11 @@ describe('TTSWebSocketClient.synthesize', () => {
     await promise;
 
     const run = JSON.parse(socket.sent[0] as string) as {
-      payload: { model: string; parameters: Record<string, unknown>; input: Record<string, unknown> };
+      payload: {
+        model: string;
+        parameters: Record<string, unknown>;
+        input: Record<string, unknown>;
+      };
     };
     expect(run.payload.model).toBe('cosyvoice-v2');
     expect(run.payload.parameters.voice).toBe('longxiaochun');
@@ -139,7 +143,11 @@ describe('TTSWebSocketClient.synthesize', () => {
     socket.emit(
       'message',
       JSON.stringify({
-        header: { event: 'task-failed', error_code: 'InvalidParameter', error_message: 'bad voice' },
+        header: {
+          event: 'task-failed',
+          error_code: 'InvalidParameter',
+          error_message: 'bad voice',
+        },
         payload: {},
       }),
       false,
@@ -162,7 +170,11 @@ describe('TTSWebSocketClient.synthesize', () => {
     socket.emit(
       'message',
       JSON.stringify({
-        header: { event: 'task-failed', error_code: 'InvalidParameter', error_message: 'Model not exist.' },
+        header: {
+          event: 'task-failed',
+          error_code: 'InvalidParameter',
+          error_message: 'Model not exist.',
+        },
         payload: {},
       }),
       false,

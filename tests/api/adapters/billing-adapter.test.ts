@@ -82,11 +82,15 @@ function makeFrInstance(overrides: Partial<FrInstanceItem> = {}): FrInstanceItem
 
 describe('BillingAdapter — consume summary transformation', () => {
   it('maps standard token consumption fields correctly', async () => {
-    const { transformConsumeSummary } = await import(
-      '../../../src/api/adapters/billing-adapter.js'
-    );
+    const { transformConsumeSummary } =
+      await import('../../../src/api/adapters/billing-adapter.js');
     const raw = makeConsumeSummaryResponse([
-      { ModelName: 'qwen-plus', BillQuantity: 5, StepQuantityUnit: 'Per 1K tokens', RequireAmount: 1.23 },
+      {
+        ModelName: 'qwen-plus',
+        BillQuantity: 5,
+        StepQuantityUnit: 'Per 1K tokens',
+        RequireAmount: 1.23,
+      },
     ]);
     const result = transformConsumeSummary(raw);
     expect(result).toHaveLength(1);
@@ -95,9 +99,8 @@ describe('BillingAdapter — consume summary transformation', () => {
   });
 
   it('computes usage value from bill quantity and step unit', async () => {
-    const { transformConsumeSummary } = await import(
-      '../../../src/api/adapters/billing-adapter.js'
-    );
+    const { transformConsumeSummary } =
+      await import('../../../src/api/adapters/billing-adapter.js');
     const raw = makeConsumeSummaryResponse([
       { BillQuantity: 3, StepQuantityUnit: 'Per 1M tokens' },
     ]);
@@ -106,9 +109,8 @@ describe('BillingAdapter — consume summary transformation', () => {
   });
 
   it('identifies billing unit from BillingItemCode keyword', async () => {
-    const { transformConsumeSummary } = await import(
-      '../../../src/api/adapters/billing-adapter.js'
-    );
+    const { transformConsumeSummary } =
+      await import('../../../src/api/adapters/billing-adapter.js');
     const raw = makeConsumeSummaryResponse([
       { BillingItemCode: 'image_number', StepQuantityUnit: 'Per 1 image' },
     ]);
@@ -117,9 +119,8 @@ describe('BillingAdapter — consume summary transformation', () => {
   });
 
   it('filters out Rounding Adjustment and Refund categories', async () => {
-    const { transformConsumeSummary } = await import(
-      '../../../src/api/adapters/billing-adapter.js'
-    );
+    const { transformConsumeSummary } =
+      await import('../../../src/api/adapters/billing-adapter.js');
     const raw = makeConsumeSummaryResponse([
       { LineItemCategory: 'Rounding Adjustment' },
       { LineItemCategory: 'Refund' },
@@ -131,9 +132,8 @@ describe('BillingAdapter — consume summary transformation', () => {
   });
 
   it('marks Free Tier items with isFree=true', async () => {
-    const { transformConsumeSummary } = await import(
-      '../../../src/api/adapters/billing-adapter.js'
-    );
+    const { transformConsumeSummary } =
+      await import('../../../src/api/adapters/billing-adapter.js');
     const raw = makeConsumeSummaryResponse([
       { LineItemCategory: 'Free Tier Image Generation', BillingItemCode: 'image_number' },
     ]);
@@ -142,18 +142,16 @@ describe('BillingAdapter — consume summary transformation', () => {
   });
 
   it('handles empty Data array gracefully', async () => {
-    const { transformConsumeSummary } = await import(
-      '../../../src/api/adapters/billing-adapter.js'
-    );
+    const { transformConsumeSummary } =
+      await import('../../../src/api/adapters/billing-adapter.js');
     const raw: ConsumeSummaryResponse = { Data: [], TotalCount: 0 };
     const result = transformConsumeSummary(raw);
     expect(result).toEqual([]);
   });
 
   it('handles missing optional fields without throwing', async () => {
-    const { transformConsumeSummary } = await import(
-      '../../../src/api/adapters/billing-adapter.js'
-    );
+    const { transformConsumeSummary } =
+      await import('../../../src/api/adapters/billing-adapter.js');
     const raw = makeConsumeSummaryResponse([
       {
         ModelName: undefined,
@@ -176,9 +174,7 @@ describe('BillingAdapter — consume summary transformation', () => {
 
 describe('BillingAdapter — FreeTier instance transformation', () => {
   it('maps capacity fields to remaining/total/usedPct', async () => {
-    const { transformFqInstances } = await import(
-      '../../../src/api/adapters/billing-adapter.js'
-    );
+    const { transformFqInstances } = await import('../../../src/api/adapters/billing-adapter.js');
     const raw: FqInstanceResponse = {
       TotalCount: 1,
       PageSize: 10,
@@ -193,29 +189,31 @@ describe('BillingAdapter — FreeTier instance transformation', () => {
   });
 
   it('handles zero capacity without division errors', async () => {
-    const { transformFqInstances } = await import(
-      '../../../src/api/adapters/billing-adapter.js'
-    );
+    const { transformFqInstances } = await import('../../../src/api/adapters/billing-adapter.js');
     const raw: FqInstanceResponse = {
       TotalCount: 1,
       PageSize: 10,
       RequestId: 'req-fq',
       CurrentPage: 1,
-      Data: [makeFqInstance({
-        InitCapacity: { BaseValue: 0, ShowUnit: '1M tokens', ShowValue: '0' },
-        CurrCapacity: { BaseValue: 0, ShowUnit: '1M tokens', ShowValue: '0' },
-      })],
+      Data: [
+        makeFqInstance({
+          InitCapacity: { BaseValue: 0, ShowUnit: '1M tokens', ShowValue: '0' },
+          CurrCapacity: { BaseValue: 0, ShowUnit: '1M tokens', ShowValue: '0' },
+        }),
+      ],
     };
     const result = transformFqInstances(raw);
     expect(result[0]?.usedPct).toBe(0);
   });
 
   it('handles empty Data array', async () => {
-    const { transformFqInstances } = await import(
-      '../../../src/api/adapters/billing-adapter.js'
-    );
+    const { transformFqInstances } = await import('../../../src/api/adapters/billing-adapter.js');
     const raw: FqInstanceResponse = {
-      TotalCount: 0, PageSize: 10, RequestId: 'r', CurrentPage: 1, Data: [],
+      TotalCount: 0,
+      PageSize: 10,
+      RequestId: 'r',
+      CurrentPage: 1,
+      Data: [],
     };
     expect(transformFqInstances(raw)).toEqual([]);
   });
@@ -227,9 +225,7 @@ describe('BillingAdapter — FreeTier instance transformation', () => {
 
 describe('BillingAdapter — Token Plan instance transformation', () => {
   it('maps FrInstance fields to TokenPlan DTO', async () => {
-    const { transformFrInstances } = await import(
-      '../../../src/api/adapters/billing-adapter.js'
-    );
+    const { transformFrInstances } = await import('../../../src/api/adapters/billing-adapter.js');
     const raw: FrInstanceResponse = {
       TotalCount: 1,
       Data: [makeFrInstance()],
@@ -241,9 +237,7 @@ describe('BillingAdapter — Token Plan instance transformation', () => {
   });
 
   it('computes usedPct correctly', async () => {
-    const { transformFrInstances } = await import(
-      '../../../src/api/adapters/billing-adapter.js'
-    );
+    const { transformFrInstances } = await import('../../../src/api/adapters/billing-adapter.js');
     const raw: FrInstanceResponse = {
       TotalCount: 1,
       Data: [makeFrInstance({ InitCapacityBaseValue: '1000', CurrCapacityBaseValue: '250' })],
@@ -253,18 +247,14 @@ describe('BillingAdapter — Token Plan instance transformation', () => {
   });
 
   it('returns subscribed=false when Data is empty', async () => {
-    const { transformFrInstances } = await import(
-      '../../../src/api/adapters/billing-adapter.js'
-    );
+    const { transformFrInstances } = await import('../../../src/api/adapters/billing-adapter.js');
     const raw: FrInstanceResponse = { TotalCount: 0, Data: [] };
     const result = transformFrInstances(raw);
     expect(result.subscribed).toBe(false);
   });
 
   it('extracts planName from CommodityName', async () => {
-    const { transformFrInstances } = await import(
-      '../../../src/api/adapters/billing-adapter.js'
-    );
+    const { transformFrInstances } = await import('../../../src/api/adapters/billing-adapter.js');
     const raw: FrInstanceResponse = {
       TotalCount: 1,
       Data: [makeFrInstance({ CommodityName: 'Token Plan Enterprise' })],
@@ -274,9 +264,7 @@ describe('BillingAdapter — Token Plan instance transformation', () => {
   });
 
   it('handles string Status field (legacy format)', async () => {
-    const { transformFrInstances } = await import(
-      '../../../src/api/adapters/billing-adapter.js'
-    );
+    const { transformFrInstances } = await import('../../../src/api/adapters/billing-adapter.js');
     const raw: FrInstanceResponse = {
       TotalCount: 1,
       Data: [makeFrInstance({ Status: 'VALID' })],
@@ -286,9 +274,7 @@ describe('BillingAdapter — Token Plan instance transformation', () => {
   });
 
   it('handles zero InitCapacity without NaN in usedPct', async () => {
-    const { transformFrInstances } = await import(
-      '../../../src/api/adapters/billing-adapter.js'
-    );
+    const { transformFrInstances } = await import('../../../src/api/adapters/billing-adapter.js');
     const raw: FrInstanceResponse = {
       TotalCount: 1,
       Data: [makeFrInstance({ InitCapacityBaseValue: '0', CurrCapacityBaseValue: '0' })],
@@ -304,9 +290,8 @@ describe('BillingAdapter — Token Plan instance transformation', () => {
 
 describe('BillingAdapter — boundary values', () => {
   it('handles very large bill quantities (Number.MAX_SAFE_INTEGER range)', async () => {
-    const { transformConsumeSummary } = await import(
-      '../../../src/api/adapters/billing-adapter.js'
-    );
+    const { transformConsumeSummary } =
+      await import('../../../src/api/adapters/billing-adapter.js');
     const raw = makeConsumeSummaryResponse([
       { BillQuantity: 9_000_000, StepQuantityUnit: 'Per 1M tokens' },
     ]);
@@ -315,9 +300,8 @@ describe('BillingAdapter — boundary values', () => {
   });
 
   it('handles negative RequireAmount (credits/refunds pass-through)', async () => {
-    const { transformConsumeSummary } = await import(
-      '../../../src/api/adapters/billing-adapter.js'
-    );
+    const { transformConsumeSummary } =
+      await import('../../../src/api/adapters/billing-adapter.js');
     const raw = makeConsumeSummaryResponse([
       { RequireAmount: -0.5, LineItemCategory: 'LLM Token Consumption' },
     ]);
@@ -326,9 +310,8 @@ describe('BillingAdapter — boundary values', () => {
   });
 
   it('handles fractional BillQuantity with precision', async () => {
-    const { transformConsumeSummary } = await import(
-      '../../../src/api/adapters/billing-adapter.js'
-    );
+    const { transformConsumeSummary } =
+      await import('../../../src/api/adapters/billing-adapter.js');
     const raw = makeConsumeSummaryResponse([
       { BillQuantity: 0.001, StepQuantityUnit: 'Per 1K tokens' },
     ]);

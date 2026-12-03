@@ -23,6 +23,7 @@ import type { BillingService } from '../services/billing-service.js';
 import type { SubscriptionService } from '../services/subscription-service.js';
 import type { SubscriptionTokenPlanService } from '../services/subscription-tokenplan-service.js';
 import type { TokenPlanListService } from '../services/tokenplan-list-service.js';
+import type { TokenPlanAddonsService } from '../services/tokenplan-addons-service.js';
 import type { SupportService } from '../services/support-service.js';
 import type { DocsService, DocsSearchOptions } from '../services/docs-service.js';
 import type { UsageLogsOptions } from '../services/usage-service.js';
@@ -40,6 +41,12 @@ import type {
   ListOrdersOptions,
 } from '../types/subscription.js';
 import type { PaymentMethodsResult } from '../types/payment-method.js';
+import type {
+  BillingOverview,
+  BillingOverviewOptions,
+  BillingTotalDue,
+} from '../types/billing-account.js';
+import type { BillingPaygBreakdown, BillingPaygOptions } from '../types/billing-payg.js';
 
 export type ClientFactory = () => Promise<CliFacade>;
 
@@ -103,6 +110,7 @@ export interface CliFacade {
   subscriptionService: SubscriptionService;
   subscriptionTokenPlanService: SubscriptionTokenPlanService;
   tokenPlanListService: TokenPlanListService;
+  tokenPlanAddonsService: TokenPlanAddonsService;
   docsService: DocsService;
   supportService: SupportService;
 
@@ -116,6 +124,12 @@ export interface CliFacade {
   getConsumeBreakdownByPeriods(opts: ConsumeBreakdownOptions): Promise<ConsumeBreakdownByPeriods>;
   getSettleBillSummary(opts: SettleBillSummaryOptions): Promise<SettleBillSummary>;
   getPaymentMethods(): Promise<PaymentMethodsResult>;
+  getBillingOverview(opts: BillingOverviewOptions): Promise<BillingOverview>;
+  getBillingTotalDue(signal?: AbortSignal): Promise<BillingTotalDue>;
+  getBillingPaygBreakdown(
+    opts: BillingPaygOptions,
+    validationTime?: Date,
+  ): Promise<BillingPaygBreakdown>;
 
   // Subscription
   getSubscriptionStatus(opts?: {
@@ -194,7 +208,7 @@ export async function createClient(_options?: { endpoint?: string }): Promise<Cl
     docsService,
     supportService,
   } = services;
-  const { subscriptionTokenPlanService, tokenPlanListService } = services;
+  const { subscriptionTokenPlanService, tokenPlanListService, tokenPlanAddonsService } = services;
 
   return {
     // Models
@@ -235,6 +249,7 @@ export async function createClient(_options?: { endpoint?: string }): Promise<Cl
     subscriptionService,
     subscriptionTokenPlanService,
     tokenPlanListService,
+    tokenPlanAddonsService,
     docsService,
     supportService,
 
@@ -248,6 +263,10 @@ export async function createClient(_options?: { endpoint?: string }): Promise<Cl
     getConsumeBreakdownByPeriods: (opts) => billingService.getConsumeBreakdownByPeriods(opts),
     getSettleBillSummary: (opts) => billingService.getSettleBillSummary(opts),
     getPaymentMethods: () => billingService.getOuterPaymentMethods(),
+    getBillingOverview: (opts) => billingService.getBillingOverview(opts),
+    getBillingTotalDue: (signal) => billingService.getBillingTotalDue(signal),
+    getBillingPaygBreakdown: (opts, validationTime) =>
+      billingService.getBillingPaygBreakdown(opts, validationTime),
 
     // Subscription
     getSubscriptionStatus: (opts) => subscriptionService.getStatus(opts ?? {}),

@@ -23,8 +23,9 @@ afterEach(() => {
 describe('Token Plan completion surface', () => {
   it('offers only the visible Token Plan subcommands', () => {
     const [commands] = tabCompleter('subscription tokenplan ');
-    expect(commands).toEqual(expect.arrayContaining(['list', 'status', 'seats', '--help']));
-    expect(commands).not.toContain('addons');
+    expect(commands).toEqual(
+      expect.arrayContaining(['list', 'status', 'seats', 'addons', '--help']),
+    );
     expect(commands).not.toContain('purchase');
   });
 
@@ -76,7 +77,7 @@ describe('Token Plan completion surface', () => {
         expect(script).toContain('billing-cycle');
         expect(script).toContain('include-models');
         expect(script).not.toContain('include-harness');
-        expect(script).not.toContain('tokenplan addons');
+        expect(script).toContain('addons');
       } finally {
         stdoutWriteSpy.mockRestore();
       }
