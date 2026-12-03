@@ -2,7 +2,11 @@ import type {
   SubscriptionStatusViewModel,
   SubscriptionOrdersViewModel,
 } from '../../view-models/subscription/index.js';
-import { formatTextTable } from '../format.js';
+import { subscriptionOrderSpec } from '../../ui/SubscriptionOrders.js';
+import { commercialOutputLines, commercialWidth } from '../../ui/commercialOutput.js';
+import { formatResponsiveTextTable } from '../format.js';
+import { commercialNoteLines } from '../../ui/commercialOutput.js';
+import { BILLING_UTC_TIME_NOTE } from '../../utils/date.js';
 
 export function renderTextSubscriptionStatus(vm: SubscriptionStatusViewModel): void {
   if (vm.banner) {
@@ -28,7 +32,7 @@ export function renderTextSubscriptionStatus(vm: SubscriptionStatusViewModel): v
         console.log(`\n      ${table.title}`);
         console.log(
           table.rows.length
-            ? formatTextTable(table.headers, table.rows, 6)
+            ? formatResponsiveTextTable(table.headers, table.rows, process.stdout.columns || 120, 6)
             : `      ${table.emptyMessage}`,
         );
         if (table.note)
@@ -98,7 +102,7 @@ export function renderTextSubscriptionStatus(vm: SubscriptionStatusViewModel): v
       `  ${vm.codingPlanSection ? 'Recent Orders' : 'Recent Token Plan Orders'} (latest ${vm.recentOrdersSection.orders.length})`,
     );
     console.log(
-      formatTextTable(
+      formatResponsiveTextTable(
         ['Order ID', 'Type', 'Date', 'Amount', 'Status'],
         vm.recentOrdersSection.orders.map((order) => [
           order.id,
@@ -115,25 +119,11 @@ export function renderTextSubscriptionStatus(vm: SubscriptionStatusViewModel): v
     console.log('');
     console.log(`  ${vm.footnote}`);
   }
+  console.log(
+    '\n' + commercialNoteLines([BILLING_UTC_TIME_NOTE], process.stdout.columns || 120).join('\n'),
+  );
 }
 
 export function renderTextSubscriptionOrders(vm: SubscriptionOrdersViewModel): void {
-  if (vm.isEmpty) {
-    console.log(`  ${vm.emptyPlaceholder}`);
-    return;
-  }
-
-  const headers = vm.columns.map((c) => c.header);
-  const rows = vm.items.map((r) => [
-    r.orderId,
-    r.orderTypeLabel,
-    r.orderTime,
-    r.amountDisplay,
-    r.detailError ? `${r.statusLabel} (detail err)` : r.statusLabel,
-  ]);
-  console.log(formatTextTable(headers, rows));
-  console.log(`  ${vm.pagingNote}`);
-  if (vm.diagnostics.length > 0) {
-    console.log(`  ${vm.diagnostics.length} detail call(s) failed`);
-  }
+  console.log(commercialOutputLines(subscriptionOrderSpec(vm), commercialWidth()).join('\n'));
 }

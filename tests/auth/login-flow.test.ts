@@ -185,16 +185,14 @@ describe('executeLogin', () => {
       expires_in: 600,
       interval: 1,
     });
-    apiClient.loginPoll
-      .mockResolvedValueOnce({ status: 'slow_down' })
-      .mockResolvedValueOnce({
-        status: 'complete',
-        credentials: {
-          access_token: 'tok',
-          expires_at: '2099-01-01T00:00:00Z',
-          user: { email: 'x', aliyunId: 'y' },
-        },
-      });
+    apiClient.loginPoll.mockResolvedValueOnce({ status: 'slow_down' }).mockResolvedValueOnce({
+      status: 'complete',
+      credentials: {
+        access_token: 'tok',
+        expires_at: '2099-01-01T00:00:00Z',
+        user: { email: 'x', aliyunId: 'y' },
+      },
+    });
 
     const cb = makeCallbacks();
     const promise = executeLogin(cb);

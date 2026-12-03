@@ -44,7 +44,10 @@ function makeMetadata(overrides: Partial<SubmissionMetadata> = {}): SubmissionMe
   };
 }
 
-function getCallOptions(client: MockApiClient, callIndex = 0): {
+function getCallOptions(
+  client: MockApiClient,
+  callIndex = 0,
+): {
   product: string;
   action: string;
   params: Record<string, unknown>;
@@ -232,10 +235,7 @@ describe('SupportService.rateTicket — tag serialization', () => {
     });
 
     const post = getPostParam(apiClient);
-    expect(post.tagfilter_badlabel).toEqual([
-      'Slow Service Efficiency',
-      'Weak Service Capability',
-    ]);
+    expect(post.tagfilter_badlabel).toEqual(['Slow Service Efficiency', 'Weak Service Capability']);
     expect('tagfilter_goodlabel' in post).toBe(false);
   });
 
@@ -442,8 +442,7 @@ describe('SupportService.getAssessmentCard — protocol contract', () => {
     apiClient.callFlatApi.mockResolvedValue({ Data: { DataInfo: {} } });
 
     const result = await service.getAssessmentCard('TICKET-130000001');
-    // G4: the full-equality snapshot must include the three-state fields. An
-    // empty DataInfo (no Values, Editable undefined) is a present-but-unrateable
+    // An empty DataInfo (no Values, Editable undefined) is a present-but-unrateable
     // card: hasCard=true, editable=false, alreadyRated=false, satisfaction absent.
     expect(result).toEqual({
       editable: false,

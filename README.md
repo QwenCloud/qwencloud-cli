@@ -6,8 +6,8 @@
 
 > Official command-line tool for [QwenCloud](https://www.qwencloud.com/). Discover models, check usage, manage authentication, and diagnose local setup from a terminal or an AI agent runtime.
 
-![Version](https://img.shields.io/badge/version-1.7.0-blue)
-![Node](https://img.shields.io/badge/node-%3E%3D18-green)
+![Version](https://img.shields.io/badge/version-1.8.0-blue)
+![Node](https://img.shields.io/badge/node-%3E%3D20-green)
 ![License](https://img.shields.io/badge/license-Apache--2.0-green)
 
 **English** · [中文](./README_zh-CN.md)
@@ -137,10 +137,10 @@ Run diagnostics to verify authentication, network access, configuration, and she
 | Auth             | `auth login`, `auth logout`, `auth status`                                                                            | `--init-only`, `--complete`, `--timeout`, `--format`                                                                           |
 | Models           | `models list`, `models info`, `models search`                                                                         | `--input`, `--output`, `--all`, `--verbose`, `--page`, `--per-page`, `--format`                                                |
 | Usage            | `usage summary`, `usage breakdown`, `usage free-tier`, `usage payg`, `usage logs`                                     | `--period`, `--from`, `--to`, `--days`, `--model`, `--granularity`, `--format`                                                 |
-| Billing          | `billing summary`, `billing breakdown`, `billing limit`, `billing payment-method list`, `billing payment-method bind` | `--from`, `--to`, `--period`, `--group-by`, `--granularity`, `--format`                                                        |
+| Billing          | `billing overview`, `billing total-due`, `billing payg-breakdown`, `billing limit`, `billing payment-method list`, `billing payment-method bind`, `billing summary` (deprecated), `billing breakdown` (deprecated) | `--from`, `--to`, `--charge-type`, `--granularity`, `--list-filter-values`, `--service`, `--model`, `--page`, `--page-size`, `--format`   |
 | Workspace        | `workspace list`, `workspace limit`                                                                                   | `--format`                                                                                                                     |
-| Subscription     | `subscription status`, `subscription orders`                                                                          | `--plan`, `--type`, `--page`, `--page-size`, `--format`                                                                        |
-| Token Plan       | `subscription tokenplan list`, `subscription tokenplan status`, `subscription tokenplan seats`                        | `--edition`, `--billing-cycle`, `--include-models`, `--spec-type`, `--page`, `--page-size`, `--format`                         |
+| Subscription     | `subscription status`, `subscription orders`                                                                          | `--plan`, `--payment-status`, `--order-id`, `--type`, `--detail`, `--page`, `--page-size`, `--format`     |
+| Token Plan       | `subscription tokenplan list`, `subscription tokenplan status`, `subscription tokenplan seats`, `subscription tokenplan addons list` | `--edition`, `--billing-cycle`, `--include-models`, `--seat-type`, `--assignment`, `--status`, `--page`, `--page-size`, `--format` |
 | Docs             | `docs search`, `docs view`                                                                                            | `--format`                                                                                                                     |
 | Support          | `support list`, `support view`, `support create`, `support reply`, `support close`, `support rate`                    | `--format`                                                                                                                     |
 | Plugins          | `plugin list`, `plugin install`, `plugin update`, `plugin uninstall`, `plugin init`, `plugin validate`                | `--name`, `--command`, `--force`, `--format`                                                                                   |
@@ -149,12 +149,17 @@ Run diagnostics to verify authentication, network access, configuration, and she
 | Shell            | `completion install`, `completion generate`                                                                           | `--shell`                                                                                                                      |
 | Version          | `version`                                                                                                             | `--check`                                                                                                                      |
 
+Use `billing payg-breakdown --granularity day` for daily charge items. Filter them with `--api-key-id`, `--workspace-id`, `--fee-type`, or `--production-step`. Use `--group-by` with the legacy `billing breakdown` command.
+
+> `billing summary` and `billing breakdown` are deprecated and may be removed in a future release; migrate to `billing overview` and `billing payg-breakdown` respectively. `subscription tokenplan seats --spec-type` is deprecated; use `--seat-type`. The replacements are not fully equivalent — read each command's `--help` before migrating.
+
 Use help for exact syntax:
 
 ```bash
 qwencloud --help
 qwencloud models --help
 qwencloud usage breakdown --help
+qwencloud billing --help
 qwencloud subscription tokenplan --help
 ```
 

@@ -71,16 +71,12 @@ describe('getMachineFingerprint — platform branch parsing', () => {
     expect(result.length).toBe(32);
 
     // Verify the ioreg command was called
-    expect(mockExecSync).toHaveBeenCalledWith(
-      expect.stringContaining('ioreg'),
-      expect.any(Object),
-    );
+    expect(mockExecSync).toHaveBeenCalledWith(expect.stringContaining('ioreg'), expect.any(Object));
   });
 
   it('macOS: produces consistent fingerprint for identical hardware info', () => {
     mockPlatform.mockReturnValue('darwin');
-    const ioregOutput =
-      '"IOPlatformUUID" = "FIXED-UUID"\n"IOPlatformSerialNumber" = "FIXED-SN"';
+    const ioregOutput = '"IOPlatformUUID" = "FIXED-UUID"\n"IOPlatformSerialNumber" = "FIXED-SN"';
 
     mockExecSync.mockImplementation((cmd: string) => {
       if (cmd.includes('ioreg')) return ioregOutput;
@@ -196,8 +192,7 @@ describe('getMachineFingerprint — platform branch parsing', () => {
     mockExecSync.mockImplementation((cmd: string) => {
       if (cmd.includes('reg query'))
         return '    MachineGuid    REG_SZ    12345678-abcd-ef01-2345-678901234567';
-      if (cmd.includes('csproduct'))
-        return 'UUID=AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE';
+      if (cmd.includes('csproduct')) return 'UUID=AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE';
       if (cmd.includes('cpu')) return 'ProcessorId=BFEBFBFF000806EC';
       if (cmd.includes('ipconfig')) return '';
       return '';

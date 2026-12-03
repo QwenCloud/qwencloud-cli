@@ -12,7 +12,10 @@ import { describe, it, expect, vi } from 'vitest';
 import React from 'react';
 import { render } from 'ink-testing-library';
 import stripAnsi from 'strip-ansi';
-import type { SupportViewViewModel, SupportMessageViewModel } from '../../src/view-models/support/view.js';
+import type {
+  SupportViewViewModel,
+  SupportMessageViewModel,
+} from '../../src/view-models/support/view.js';
 
 // Mock useTerminalSize for terminal width calculations
 vi.mock('../../src/ui/useTerminalSize.js', () => ({
@@ -256,13 +259,15 @@ describe('<SupportViewInk /> edge cases', () => {
 
   it('handles message with empty content', () => {
     const vm = buildVM({
-      messages: [{
-        role: 'customer',
-        displayRole: 'Customer',
-        nickName: 'Alice',
-        content: '',
-        createdAt: '2025-01-15 10:00',
-      }],
+      messages: [
+        {
+          role: 'customer',
+          displayRole: 'Customer',
+          nickName: 'Alice',
+          content: '',
+          createdAt: '2025-01-15 10:00',
+        },
+      ],
       messageCount: 1,
     });
     const { lastFrame, unmount } = render(<SupportViewInk vm={vm} />);

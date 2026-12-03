@@ -231,9 +231,11 @@ describe('TaskService.get', () => {
         },
       },
     ]);
-    const download = vi.fn().mockResolvedValue([
-      { type: 'image', url: 'https://mock-api.test.qwencloud.com/a.png', path: 'a.png' },
-    ]);
+    const download = vi
+      .fn()
+      .mockResolvedValue([
+        { type: 'image', url: 'https://mock-api.test.qwencloud.com/a.png', path: 'a.png' },
+      ]);
     const svc = new TaskService(
       makeDeps({
         client,

@@ -13,9 +13,7 @@
  *   - Truncation flag pass-through
  */
 import { describe, it, expect } from 'vitest';
-import {
-  buildSupportViewViewModel,
-} from '../../../src/view-models/support/index.js';
+import { buildSupportViewViewModel } from '../../../src/view-models/support/index.js';
 
 interface RawTicketDetail {
   id: string;
@@ -57,11 +55,7 @@ function makeMessage(overrides: Partial<RawMessage> = {}): RawMessage {
 
 describe('buildSupportViewViewModel — detail fields', () => {
   it('maps ticket id, title, category and formatted createdAt', () => {
-    const vm = buildSupportViewViewModel(
-      makeTicketDetail(),
-      [makeMessage()],
-      false,
-    );
+    const vm = buildSupportViewViewModel(makeTicketDetail(), [makeMessage()], false);
     expect(vm.ticket.id).toBe('130000001');
     expect(vm.ticket.title).toBe('Model inference timeout');
     expect(vm.ticket.category).toBe('Model Service / Inference Issues / Timeout');
@@ -69,11 +63,7 @@ describe('buildSupportViewViewModel — detail fields', () => {
   });
 
   it('applies status mapping to the ticket status field', () => {
-    const vm = buildSupportViewViewModel(
-      makeTicketDetail({ status: 'wait_feedback' }),
-      [],
-      false,
-    );
+    const vm = buildSupportViewViewModel(makeTicketDetail({ status: 'wait_feedback' }), [], false);
     expect(vm.ticket.status).toBe('Pending feedback');
   });
 

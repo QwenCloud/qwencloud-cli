@@ -1,9 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-  splitPrice,
-  formatFreeTier,
-  formatPriceFromPricing,
-} from '../../src/utils/formatting.js';
+import { splitPrice, formatFreeTier, formatPriceFromPricing } from '../../src/utils/formatting.js';
 import { formatFreeTierSplit } from '../../src/view-models/models/index.js';
 import type { Model, Pricing } from '../../src/types/model.js';
 
@@ -19,7 +15,10 @@ describe('splitPrice', () => {
 
   it('handles input/output separator in price', () => {
     // "$0.10 / $0.40 /1M tok" should split at LAST ' /'
-    expect(splitPrice('$0.10 / $0.40 /1M tok')).toEqual({ amount: '$0.10 / $0.40', unit: '/1M tok' });
+    expect(splitPrice('$0.10 / $0.40 /1M tok')).toEqual({
+      amount: '$0.10 / $0.40',
+      unit: '/1M tok',
+    });
   });
 
   it('returns empty unit for Free and dash', () => {

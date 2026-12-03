@@ -8,6 +8,7 @@ import type { TokenplanService } from '../../src/services/tokenplan-service.js';
 import type { TokenPlan } from '../../src/types/usage.js';
 import type { TokenPlanEditionStatus } from '../../src/types/tokenplan-subscription.js';
 import { transformInstancesRenewable } from '../../src/api/adapters/subscription-adapter.js';
+import * as subscriptionAdapter from '../../src/api/adapters/subscription-adapter.js';
 
 // Mocks
 
@@ -797,7 +798,150 @@ describe('SubscriptionService.getStatus — multi-API orchestration', () => {
       orderType: 'purchase',
       amount: '199.00',
     });
+    expect(result.data?.recentOrders).toEqual([
+      {
+        orderId: 'ord-001',
+        orderType: 'purchase',
+        orderTime: '2026-04-15T10:00:00Z',
+        amount: '199.00',
+        status: 'paid',
+      },
+    ]);
+    expect(
+      apiClient.callFlatApi.mock.calls.filter(
+        ([request]) => request.action === 'QueryAccountBaseInfoApi',
+      ),
+    ).toHaveLength(1);
+    expect(
+      apiClient.callFlatApi.mock.calls.filter(
+        ([request]) =>
+          request.action === 'QueryOrderDetail' || request.action === 'QueryRefundOrderDetail',
+      ),
+    ).toHaveLength(0);
   });
+
+  it.each([
+    {
+      label: 'direct hidden flag',
+      metadata: { NeedHidePriceAndButton: true },
+      hiddenAmount: null,
+      ordinaryFields: {},
+      ordinaryAmount: 'invalid',
+    },
+    {
+      label: 'nested item containers',
+      metadata: { Items: [{ ProductPurchases: [{ NeedHidePriceAndButton: true }] }] },
+      hiddenAmount: null,
+      ordinaryFields: {},
+      ordinaryAmount: 'invalid',
+    },
+    {
+      label: 'JSON-wrapped order lines',
+      metadata: {
+        OrderLines: JSON.stringify({
+          OrderLines: [{ ProductPurchases: [{ NeedHidePriceAndButton: true }] }],
+        }),
+      },
+      hiddenAmount: null,
+      ordinaryFields: {},
+      ordinaryAmount: 'invalid',
+    },
+    {
+      label: 'mapped order lines',
+      metadata: { OrderLines: { mockLine: { NeedHidePriceAndButton: true } } },
+      hiddenAmount: null,
+      ordinaryFields: {},
+      ordinaryAmount: 'invalid',
+    },
+    {
+      label: 'non-boolean hidden flag',
+      metadata: { NeedHidePriceAndButton: 'true' },
+      hiddenAmount: null,
+      ordinaryFields: {},
+      ordinaryAmount: 'invalid',
+    },
+    {
+      label: 'malformed nested JSON',
+      metadata: { OrderLines: '{invalid' },
+      hiddenAmount: '99.00',
+      ordinaryFields: {},
+      ordinaryAmount: 'invalid',
+    },
+    {
+      label: 'legacy amount fallback',
+      metadata: { NeedHidePriceAndButton: true },
+      hiddenAmount: null,
+      ordinaryFields: { PayAmount: undefined, TradeAmount: '11.25' },
+      ordinaryAmount: '11.25',
+    },
+  ])(
+    'preserves recent-order visibility, legacy amounts and genuine zero: $label',
+    async ({ metadata, hiddenAmount, ordinaryFields, ordinaryAmount }) => {
+      apiClient.callFlatApi = vi.fn(async (opts: { action: string }) => {
+        if (opts.action === 'QueryAccountBaseInfoApi') return { Data: { NbId: '2688801000001' } };
+        if (opts.action === 'QueryOrderList')
+          return {
+            Data: [
+              {
+                OrderId: 'mock-hidden-recent',
+                OrderType: 'BUY',
+                GmtCreate: '2026-11-01T10:00:00Z',
+                PayAmount: '99.00',
+                Currency: 'USD',
+                OrderStatus: 'PAID',
+                ...metadata,
+              },
+              {
+                OrderId: 'mock-invalid-recent',
+                OrderType: 'BUY',
+                GmtCreate: '2026-11-01T10:01:00Z',
+                PayAmount: 'invalid',
+                ...ordinaryFields,
+                Currency: 'USD',
+                OrderStatus: 'PAID',
+              },
+              {
+                OrderId: 'mock-zero-recent',
+                OrderType: 'BUY',
+                GmtCreate: '2026-11-01T10:02:00Z',
+                PayAmount: 0,
+                TradeAmount: '987.65',
+                Currency: 'USD',
+                OrderStatus: 'PAID',
+              },
+            ],
+            TotalCount: 3,
+            PageSize: 3,
+            CurrentPage: 1,
+          };
+        return defaultSuccess(opts.action);
+      });
+      const actualService = new SubscriptionService(
+        apiClient as unknown as ApiClient,
+        subscriptionAdapter,
+        makeCachedFetcher(),
+        tokenplanService as unknown as TokenplanService,
+      );
+      const result = await actualService.getStatus();
+      expect(result.data?.recentOrders).toEqual([
+        expect.objectContaining({ orderId: 'mock-hidden-recent', amount: hiddenAmount }),
+        expect.objectContaining({ orderId: 'mock-invalid-recent', amount: ordinaryAmount }),
+        expect.objectContaining({ orderId: 'mock-zero-recent', amount: '0' }),
+      ]);
+      if (hiddenAmount === null) expect(JSON.stringify(result.data)).not.toContain('99.00');
+      expect(
+        apiClient.callFlatApi.mock.calls.filter(
+          ([request]) => request.action === 'QueryAccountBaseInfoApi',
+        ),
+      ).toHaveLength(1);
+      expect(
+        apiClient.callFlatApi.mock.calls.filter(
+          ([request]) =>
+            request.action === 'QueryOrderDetail' || request.action === 'QueryRefundOrderDetail',
+        ),
+      ).toHaveLength(0);
+    },
+  );
 
   it('scopes recent orders to the token-plan commodity codes', async () => {
     let orderListParams: Record<string, unknown> | undefined;
@@ -846,6 +990,7 @@ describe('SubscriptionService.listOrders', () => {
           OrderId: 'ord-001',
           OrderType: 'purchase',
           OrderTime: '2026-04-15T10:00:00Z',
+          GmtCreate: '2026-04-15T10:00:00Z',
           Amount: '199.00',
           Status: 'paid',
         },
@@ -869,8 +1014,8 @@ describe('SubscriptionService.listOrders', () => {
       (call) => (call[0] as { action: string }).action === 'QueryOrderList',
     );
     const params = (listCall![0] as { params?: Record<string, unknown> }).params;
-    expect(params?.startDate).toBe(new Date('2026-04-01T00:00:00').getTime());
-    expect(params?.endDate).toBe(new Date('2026-04-30T23:59:59.999').getTime());
+    expect(params?.startDate).toBe(Date.parse('2026-04-01T00:00:00.000Z'));
+    expect(params?.endDate).toBe(Date.parse('2026-04-30T23:59:59.999Z'));
   });
 
   it('forwards CommodityCodeList into the QueryOrderList params when provided', async () => {
@@ -929,6 +1074,7 @@ describe('SubscriptionService.listOrders', () => {
             OrderId: 'ord-001',
             OrderType: 'purchase',
             OrderTime: '2026-04-15T10:00:00Z',
+            GmtCreate: '2026-04-15T10:00:00Z',
             Amount: '199.00',
             Status: 'paid',
           },
@@ -936,6 +1082,7 @@ describe('SubscriptionService.listOrders', () => {
             OrderId: 'ord-002',
             OrderType: 'renew',
             OrderTime: '2026-04-20T10:00:00Z',
+            GmtCreate: '2026-04-20T10:00:00Z',
             Amount: '99.00',
             Status: 'paid',
           },
@@ -965,6 +1112,7 @@ describe('SubscriptionService.listOrders', () => {
             OrderId: 'ord-fail',
             OrderType: 'purchase',
             OrderTime: '2026-04-15T10:00:00Z',
+            GmtCreate: '2026-04-15T10:00:00Z',
             Amount: '199.00',
             Status: 'paid',
           },
@@ -972,6 +1120,7 @@ describe('SubscriptionService.listOrders', () => {
             OrderId: 'ord-ok',
             OrderType: 'purchase',
             OrderTime: '2026-04-16T10:00:00Z',
+            GmtCreate: '2026-04-16T10:00:00Z',
             Amount: '199.00',
             Status: 'paid',
           },
@@ -983,7 +1132,7 @@ describe('SubscriptionService.listOrders', () => {
       .mockImplementationOnce(async () => {
         throw new Error('Detail fetch failed');
       })
-      .mockResolvedValueOnce({ OrderId: 'ord-ok' });
+      .mockResolvedValueOnce({ Data: { OrderId: 'ord-ok' } });
 
     const result = await service.listOrders({
       from: '2026-04-01',
@@ -1004,14 +1153,14 @@ describe('SubscriptionService.listOrders', () => {
       .mockRejectedValueOnce(new Error('401 Unauthorized'));
     await expect(
       service.listOrders({ from: '2026-04-01', to: '2026-04-30', page: 1, pageSize: 20 }),
-    ).rejects.toThrow(/401/);
+    ).rejects.toMatchObject({ exitCode: 2 });
   });
 
   // The CLI gateway does not auto-inject Nbid for QueryOrderList /
   // QueryOrderDetail. When the upstream returns an error payload without
   // a Data array, the service must surface a CliError(FEATURE_UNAVAILABLE)
   // instead of silently treating the missing Data as an empty list.
-  it('list: surfaces FEATURE_UNAVAILABLE when upstream returns error payload', async () => {
+  it('list: rejects an invalid parameter payload missing its required Data array', async () => {
     const { CliError } = await import('../../src/utils/errors.js');
     apiClient.callFlatApi.mockResolvedValueOnce(NBID_RESPONSE).mockResolvedValueOnce({
       RequestId: 'rid',
@@ -1021,13 +1170,13 @@ describe('SubscriptionService.listOrders', () => {
     });
     const promise = service.listOrders({ page: 1, pageSize: 20 });
     await expect(promise).rejects.toBeInstanceOf(CliError);
-    await promise.catch((err: { code: string; message: string }) => {
-      expect(err.code).toBe('FEATURE_UNAVAILABLE');
-      expect(err.message).toMatch(/not available/i);
+    await promise.catch((err: { code: string; message: string; exitCode: number }) => {
+      expect(err.code).toBe('PROTOCOL_ERROR');
+      expect(err.exitCode).toBe(1);
     });
   });
 
-  it('list: surfaces FEATURE_UNAVAILABLE for any inner business code without Data', async () => {
+  it('list: rejects an unknown business payload missing its required Data array', async () => {
     const { CliError } = await import('../../src/utils/errors.js');
     apiClient.callFlatApi.mockResolvedValueOnce(NBID_RESPONSE).mockResolvedValueOnce({
       RequestId: 'rid',
@@ -1037,9 +1186,9 @@ describe('SubscriptionService.listOrders', () => {
     });
     const promise = service.listOrders({ page: 1, pageSize: 20 });
     await expect(promise).rejects.toBeInstanceOf(CliError);
-    await promise.catch((err: { code: string; message: string }) => {
-      expect(err.code).toBe('FEATURE_UNAVAILABLE');
-      expect(err.message).toMatch(/not available/i);
+    await promise.catch((err: { code: string; message: string; exitCode: number }) => {
+      expect(err.code).toBe('PROTOCOL_ERROR');
+      expect(err.exitCode).toBe(1);
     });
   });
 

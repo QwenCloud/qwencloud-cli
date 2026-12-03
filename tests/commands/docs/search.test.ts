@@ -130,9 +130,9 @@ describe('docs search command', () => {
           page: 1,
           pageSize: 20,
           items: [
-            { ...completeItem, url: '' },                        // degraded
+            { ...completeItem, url: '' }, // degraded
             { ...completeItem, title: '', highlightedTitle: '' }, // degraded
-            completeItem,                                         // complete
+            completeItem, // complete
           ],
         }),
       });
@@ -149,7 +149,13 @@ describe('docs search command', () => {
       holder.client = makeMockApiClient({
         searchDocs: async () => ({ totalCount: 0, page: 1, pageSize: 20, items: [] }),
       });
-      const r = await runCommand(buildSearch, ['docs', 'search', 'no-match-qwen3', '--format', 'json']);
+      const r = await runCommand(buildSearch, [
+        'docs',
+        'search',
+        'no-match-qwen3',
+        '--format',
+        'json',
+      ]);
       const payload = JSON.parse(r.stdout);
       expect(payload.items).toEqual([]);
       expect(payload.diagnostics).toEqual([]);
@@ -185,11 +191,17 @@ describe('docs search command', () => {
         },
       });
       const r = await runCommand(buildSearch, [
-        'docs', 'search', 'qwen3',
-        '--limit', '50',
-        '--page', '2',
-        '--language', 'zh',
-        '--format', 'json',
+        'docs',
+        'search',
+        'qwen3',
+        '--limit',
+        '50',
+        '--page',
+        '2',
+        '--language',
+        'zh',
+        '--format',
+        'json',
       ]);
       expect(r.exitCode).toBeUndefined();
       expect(captured.query).toBe('qwen3');
@@ -261,7 +273,13 @@ describe('docs search command', () => {
       });
 
       const r = await runCommand(buildSearch, [
-        'docs', 'search', 'qwen3', '--view', '1', '--format', 'json',
+        'docs',
+        'search',
+        'qwen3',
+        '--view',
+        '1',
+        '--format',
+        'json',
       ]);
       expect(r.exitCode).toBeUndefined();
 
@@ -292,7 +310,13 @@ describe('docs search command', () => {
       });
 
       const r = await runCommand(buildSearch, [
-        'docs', 'search', 'qwen3', '--view', '1', '--format', 'text',
+        'docs',
+        'search',
+        'qwen3',
+        '--view',
+        '1',
+        '--format',
+        'text',
       ]);
       expect(r.exitCode).toBeUndefined();
       expect(r.stdout).toContain('Source:');
@@ -310,7 +334,13 @@ describe('docs search command', () => {
       });
 
       const r = await runCommand(buildSearch, [
-        'docs', 'search', 'qwen3', '--view', '999', '--format', 'json',
+        'docs',
+        'search',
+        'qwen3',
+        '--view',
+        '999',
+        '--format',
+        'json',
       ]);
       expect(r.stderr).toContain('out of range');
     });
@@ -333,7 +363,13 @@ describe('docs search command', () => {
       });
 
       const r = await runCommand(buildSearch, [
-        'docs', 'search', 'qwen3', '--view', '1', '--format', 'json',
+        'docs',
+        'search',
+        'qwen3',
+        '--view',
+        '1',
+        '--format',
+        'json',
       ]);
 
       const payload = JSON.parse(r.stdout);
@@ -359,7 +395,13 @@ describe('docs search command', () => {
       });
 
       const r = await runCommand(buildSearch, [
-        'docs', 'search', 'qwen3', '--view', '1', '--format', 'text',
+        'docs',
+        'search',
+        'qwen3',
+        '--view',
+        '1',
+        '--format',
+        'text',
       ]);
       expect(r.stderr).toContain('Request timed out');
     });

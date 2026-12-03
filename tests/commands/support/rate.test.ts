@@ -303,7 +303,7 @@ describe('support rate — non-interactive submission', () => {
 
 describe('support rate — output formats', () => {
   it('emits a complete JSON payload with all contract fields', async () => {
-    const rateSpy = vi.fn(async () => makeRateResponse(4));
+    const rateSpy = vi.fn<SupportService['rateTicket']>(async () => makeRateResponse(4));
     holder.client = makeMockApiClient({
       supportService: {
         getTicket: async () => makeTicketDetail(),
@@ -372,7 +372,7 @@ describe('support rate — output formats', () => {
 
 describe('support rate — parameter validation', () => {
   it('rejects --rating below 1 with INVALID_ARGUMENT', async () => {
-    const rateSpy = vi.fn(async () => makeRateResponse(1));
+    const rateSpy = vi.fn<SupportService['rateTicket']>(async () => makeRateResponse(1));
     holder.client = makeMockApiClient({
       supportService: {
         getTicket: async () => makeTicketDetail(),
@@ -398,7 +398,7 @@ describe('support rate — parameter validation', () => {
   });
 
   it('rejects --rating above 5 with INVALID_ARGUMENT', async () => {
-    const rateSpy = vi.fn(async () => makeRateResponse(5));
+    const rateSpy = vi.fn<SupportService['rateTicket']>(async () => makeRateResponse(5));
     holder.client = makeMockApiClient({
       supportService: {
         getTicket: async () => makeTicketDetail(),
@@ -426,7 +426,7 @@ describe('support rate — parameter validation', () => {
   it('rejects non-TTY environments when --rating is omitted', async () => {
     setTTY(false, true);
 
-    const rateSpy = vi.fn(async () => makeRateResponse(4));
+    const rateSpy = vi.fn<SupportService['rateTicket']>(async () => makeRateResponse(4));
     holder.client = makeMockApiClient({
       supportService: {
         getTicket: async () => makeTicketDetail(),
@@ -452,7 +452,7 @@ describe('support rate — parameter validation', () => {
 
 describe('support rate — eligibility guard (GetAssessmentCard)', () => {
   it('proceeds when getAssessmentCard reports editable=true', async () => {
-    const rateSpy = vi.fn(async () => makeRateResponse(4));
+    const rateSpy = vi.fn<SupportService['rateTicket']>(async () => makeRateResponse(4));
     const cardSpy = vi.fn(async () => makeCard());
     holder.client = makeMockApiClient({
       supportService: {
@@ -480,7 +480,7 @@ describe('support rate — eligibility guard (GetAssessmentCard)', () => {
   it('rejects rating with the fallback message when the card exists but is neither editable nor rated', async () => {
     // Defensive bucket: hasCard=true && !editable && !alreadyRated (unexpected
     // Editable value). Must retain the generic "not available for rating" copy.
-    const rateSpy = vi.fn(async () => makeRateResponse(4));
+    const rateSpy = vi.fn<SupportService['rateTicket']>(async () => makeRateResponse(4));
     holder.client = makeMockApiClient({
       supportService: {
         getTicket: async () => makeTicketDetail({ status: 'dealing' }),
@@ -508,7 +508,7 @@ describe('support rate — eligibility guard (GetAssessmentCard)', () => {
   });
 
   it('forwards getAssessmentCard failures through handleError', async () => {
-    const rateSpy = vi.fn(async () => makeRateResponse(4));
+    const rateSpy = vi.fn<SupportService['rateTicket']>(async () => makeRateResponse(4));
     holder.client = makeMockApiClient({
       supportService: {
         getTicket: async () => makeTicketDetail(),
@@ -813,7 +813,7 @@ describe('support rate — additional validation cases', () => {
 
 describe('support rate — already-rated short-circuit (BUG-1)', () => {
   it('returns exit 0 with a friendly info line and does NOT call rateTicket (text)', async () => {
-    const rateSpy = vi.fn(async () => makeRateResponse(5));
+    const rateSpy = vi.fn<SupportService['rateTicket']>(async () => makeRateResponse(5));
     holder.client = makeMockApiClient({
       supportService: {
         getTicket: async () => makeTicketDetail({ status: 'score' }),
@@ -840,7 +840,7 @@ describe('support rate — already-rated short-circuit (BUG-1)', () => {
   });
 
   it('emits a JSON info envelope with alreadyRated=true + satisfaction, exit 0', async () => {
-    const rateSpy = vi.fn(async () => makeRateResponse(5));
+    const rateSpy = vi.fn<SupportService['rateTicket']>(async () => makeRateResponse(5));
     holder.client = makeMockApiClient({
       supportService: {
         getTicket: async () => makeTicketDetail({ status: 'score' }),
@@ -872,7 +872,7 @@ describe('support rate — already-rated short-circuit (BUG-1)', () => {
   });
 
   it('reports the actual prior satisfaction score (3) in the info line', async () => {
-    const rateSpy = vi.fn(async () => makeRateResponse(3));
+    const rateSpy = vi.fn<SupportService['rateTicket']>(async () => makeRateResponse(3));
     holder.client = makeMockApiClient({
       supportService: {
         getTicket: async () => makeTicketDetail({ status: 'score' }),
@@ -900,7 +900,7 @@ describe('support rate — already-rated short-circuit (BUG-1)', () => {
 
 describe('support rate — not-awaiting-rating guard (BUG-1)', () => {
   it('rejects a not-yet-closed ticket (no card) with exit 4 and "not awaiting rating"', async () => {
-    const rateSpy = vi.fn(async () => makeRateResponse(4));
+    const rateSpy = vi.fn<SupportService['rateTicket']>(async () => makeRateResponse(4));
     holder.client = makeMockApiClient({
       supportService: {
         getTicket: async () => makeTicketDetail({ status: 'dealing' }),
@@ -931,7 +931,7 @@ describe('support rate — not-awaiting-rating guard (BUG-1)', () => {
 describe('support rate — ticket-not-found precedes card classification (BUG-1)', () => {
   it('keeps the getTicket not-found guard ahead of getAssessmentCard', async () => {
     const cardSpy = vi.fn(async () => makeNoCard());
-    const rateSpy = vi.fn(async () => makeRateResponse(4));
+    const rateSpy = vi.fn<SupportService['rateTicket']>(async () => makeRateResponse(4));
     holder.client = makeMockApiClient({
       supportService: {
         getTicket: async () => ({ id: '', title: '', status: '', createdAt: 0 }),

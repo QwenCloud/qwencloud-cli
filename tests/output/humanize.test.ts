@@ -36,7 +36,6 @@ describe('humanizeNumber', () => {
     expect(humanizeNumber(55160)).toBe('55.2K');
     expect(humanizeNumber(850000)).toBe('850K');
   });
-
 });
 
 describe('humanizeWithUnit', () => {
@@ -85,8 +84,8 @@ describe('formatAmount', () => {
 
 describe('formatPrice / formatCost', () => {
   it('formats prices in full mode (default, no trailing zeros)', () => {
-    expect(formatPrice(0.50)).toBe('$0.5');
-    expect(formatPrice(2.00)).toBe('$2');
+    expect(formatPrice(0.5)).toBe('$0.5');
+    expect(formatPrice(2.0)).toBe('$2');
     expect(formatPrice(0.14)).toBe('$0.14');
   });
 

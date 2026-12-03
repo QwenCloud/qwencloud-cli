@@ -464,7 +464,8 @@ describe('Catalog status and summary parity', () => {
     expect(vm.data.sections[0]?.subscriptionUrl).toBe(
       'https://mock-console.test.qwencloud.com/analytics/token-plan/individual',
     );
-    expect(summary).toContain('End At: 2026-11-20 00:00:00 (UTC)');
+    expect(summary).toContain('End At: 2026-11-20 00:00:00');
+    expect(summary).not.toContain('(UTC)');
   });
 });
 

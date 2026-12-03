@@ -6,10 +6,13 @@
  * structure with missing sections.
  */
 import React from 'react';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render } from 'ink-testing-library';
 import stripAnsi from 'strip-ansi';
-import { SubscriptionTokenPlanStatusInk } from '../../src/ui/SubscriptionTokenPlanStatus.js';
+import {
+  SubscriptionTokenPlanStatusInk,
+  renderSubscriptionTokenPlanStatusInk,
+} from '../../src/ui/SubscriptionTokenPlanStatus.js';
 import { buildTokenPlanStatusViewModel } from '../../src/view-models/subscription/tokenplan-status.js';
 
 // ────────────────────────────────────────────────────────────────────
@@ -93,6 +96,85 @@ function makeDiag(api: string, msg = 'Service unavailable') {
 // ────────────────────────────────────────────────────────────────────
 
 describe('SubscriptionTokenPlanStatus (rendered)', () => {
+  it.each([40, 120])('prints complete edition sections in a TTY at %s columns', async (columns) => {
+    const descriptors = new Map(
+      ['columns', 'rows', 'isTTY'].map((key) => [
+        key,
+        Object.getOwnPropertyDescriptor(process.stdout, key),
+      ]),
+    );
+    const stdinDescriptor = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
+    Object.defineProperties(process.stdout, {
+      columns: { value: columns, configurable: true },
+      rows: { value: 12, configurable: true },
+      isTTY: { value: true, configurable: true },
+    });
+    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
+    const writeSpy = vi
+      .spyOn(process.stdout, 'write')
+      .mockImplementation(((_chunk: unknown) => true) as typeof process.stdout.write);
+    try {
+      const vm = buildTokenPlanStatusViewModel(makeFullResult(), 'tui');
+      vm.seatDetails = {
+        title: 'SEAT DETAILS',
+        headers: ['Seat'],
+        rows: [['mock-hidden-seat-details']],
+        note: 'mock-hidden-seat-note',
+        noteAfterRows: true,
+      };
+      vm.editionSections = [
+        {
+          edition: 'individual',
+          title: 'INDIVIDUAL',
+          fields: [{ label: 'Status', value: 'active' }],
+        },
+        {
+          edition: 'team',
+          title: 'TEAM',
+          fields: [{ label: 'Status', value: 'active' }],
+          seatLines: vm.seatLines,
+          seatDetails: vm.seatDetails,
+          detailTables: [
+            {
+              edition: 'team',
+              title: 'USAGE',
+              headers: ['Record'],
+              rows: Array.from({ length: 25 }, (_, index) => [`mock-static-status-${index}`]),
+              emptyMessage: 'No usage available.',
+            },
+          ],
+        },
+      ];
+      vm.warnings = ['mock-status-warning'];
+      vm.footnote = 'mock-status-footnote';
+      await renderSubscriptionTokenPlanStatusInk(vm);
+      const raw = writeSpy.mock.calls.map((call) => String(call[0])).join('');
+      const output = stripAnsi(raw);
+      expect(output).toContain('TOKEN PLAN STATUS');
+      expect(output).toContain('INDIVIDUAL');
+      expect(output).toContain('TEAM');
+      expect(output.match(/mock-static-status-\d+/g)).toHaveLength(25);
+      expect(output).toContain('mock-static-status-0');
+      expect(output).toContain('mock-static-status-24');
+      expect(output).toContain('mock-status-warning');
+      expect(output).toContain('mock-status-footnote');
+      expect(output).not.toContain('SEAT SUMMARY');
+      expect(output).not.toContain('SEAT DETAILS');
+      expect(output).not.toContain('mock-hidden-seat-details');
+      expect(output).not.toContain('mock-hidden-seat-note');
+      for (const sequence of ['[2J', '[3J', '[?1049h', '[?1049l'])
+        expect(raw).not.toContain(String.fromCharCode(27) + sequence);
+    } finally {
+      writeSpy.mockRestore();
+      for (const [key, descriptor] of descriptors) {
+        if (descriptor) Object.defineProperty(process.stdout, key, descriptor);
+        else Reflect.deleteProperty(process.stdout, key);
+      }
+      if (stdinDescriptor) Object.defineProperty(process.stdin, 'isTTY', stdinDescriptor);
+      else Reflect.deleteProperty(process.stdin, 'isTTY');
+    }
+  });
+
   it('renders product name and period information with full data', () => {
     const vm = buildTokenPlanStatusViewModel(makeFullResult(), 'tui');
     const out = frame(<SubscriptionTokenPlanStatusInk vm={vm} />);

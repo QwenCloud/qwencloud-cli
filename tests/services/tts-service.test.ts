@@ -203,7 +203,8 @@ describe('TTSService.buildRequest — tier 3 passthrough', () => {
     const svc = new TTSService(makeDeps());
 
     const { body } = await svc.buildRequest({
-      request: '{"model":"qwen3-tts-flash","input":{"text":"你好","voice":"Cherry","language_type":"Chinese"}}',
+      request:
+        '{"model":"qwen3-tts-flash","input":{"text":"你好","voice":"Cherry","language_type":"Chinese"}}',
     });
 
     const input = body.input as Record<string, unknown>;
@@ -265,7 +266,11 @@ describe('TTSService — CosyVoice WebSocket path', () => {
       }),
     );
 
-    const envelope = await svc.generate({ text: 'hi', model: 'cosyvoice-v2', voice: 'longxiaochun' });
+    const envelope = await svc.generate({
+      text: 'hi',
+      model: 'cosyvoice-v2',
+      voice: 'longxiaochun',
+    });
 
     expect(ws.synthesize).toHaveBeenCalledTimes(1);
     expect(writer.save).toHaveBeenCalledTimes(1);
@@ -320,7 +325,9 @@ describe('TTSService — CosyVoice WebSocket path', () => {
         exitCode: EXIT_CODES.GENERAL_ERROR,
       }),
     );
-    const wsClient = { synthesize } as unknown as NonNullable<Parameters<typeof makeDeps>[0]>['wsClient'];
+    const wsClient = { synthesize } as unknown as NonNullable<
+      Parameters<typeof makeDeps>[0]
+    >['wsClient'];
     const svc = new TTSService(
       makeDeps({ modelResolver: makeResolver('cosyvoice-v3.5-flash'), wsClient }),
     );
@@ -475,7 +482,9 @@ describe('TTSService.generate — voice-clone/design hint on the HTTP path', () 
           exitCode: EXIT_CODES.GENERAL_ERROR,
         }),
       );
-      const client = { generate } as unknown as NonNullable<Parameters<typeof makeDeps>[0]>['client'];
+      const client = { generate } as unknown as NonNullable<
+        Parameters<typeof makeDeps>[0]
+      >['client'];
       const svc = new TTSService(makeDeps({ client, modelResolver: makeResolver(model) }));
 
       await expect(svc.generate({ text: 'hi', model, voice: 'Cherry' })).rejects.toMatchObject({

@@ -145,7 +145,15 @@ describe('workspace list — table format rendering', () => {
     await runCommand(buildWorkspaceList, ['workspace', 'list', '--format', 'table']);
 
     expect(mockRenderWithInk).toHaveBeenCalledTimes(1);
-    const element = mockRenderWithInk.mock.calls[0][0] as { props: { vm: { rows: Array<{ id: string; name: string; isDefault: boolean }>; total: number; limit: number } } };
+    const element = mockRenderWithInk.mock.calls[0][0] as {
+      props: {
+        vm: {
+          rows: Array<{ id: string; name: string; isDefault: boolean }>;
+          total: number;
+          limit: number;
+        };
+      };
+    };
     expect(element.props.vm.rows).toHaveLength(2);
     expect(element.props.vm.rows[0].id).toBe('ws-001');
     expect(element.props.vm.rows[0].name).toBe('default');

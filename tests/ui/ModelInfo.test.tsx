@@ -49,9 +49,7 @@ describe('ModelInfoInk', () => {
         { cells: { label: '0-128k', input: '$0.50/1M', output: '$3.00/1M' } },
         { cells: { label: '128k-1M', input: '$2.00/1M', output: '$6.00/1M' } },
       ],
-      builtInTools: [
-        { name: 'web_search', price: '$10.00 / 1K calls', api: 'Responses API' },
-      ],
+      builtInTools: [{ name: 'web_search', price: '$10.00 / 1K calls', api: 'Responses API' }],
       context: { window: '1M tok', maxInput: '991.8K tok', maxOutput: '65.5K tok' },
       rateLimits: 'RPM   15K          TPM   5M',
       metadata: baseMetadata(),
@@ -123,9 +121,7 @@ describe('ModelInfoInk', () => {
       modalityOutput: 'Text',
       features: '—',
       pricingType: 'llm',
-      pricingLines: [
-        { cells: { label: 'all', input: '$0.00/1M', output: '$0.00/1M' } },
-      ],
+      pricingLines: [{ cells: { label: 'all', input: '$0.00/1M', output: '$0.00/1M' } }],
       builtInTools: [],
       rateLimits: 'RPM   100',
       metadata: baseMetadata(),

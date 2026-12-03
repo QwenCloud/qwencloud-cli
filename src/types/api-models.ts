@@ -583,6 +583,10 @@ export interface CheckInstancesRenewableResponse {
 // ============================================================
 
 export interface OrderListItem {
+  NeedHidePriceAndButton?: boolean;
+  Items?: unknown;
+  OrderLines?: unknown;
+  ProductPurchases?: unknown;
   OrderId?: string;
   OrderType?: string;
   OrderStatus?: string;

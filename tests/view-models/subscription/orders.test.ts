@@ -19,7 +19,12 @@ function makeOrder(overrides: Partial<SubscriptionOrder> = {}): SubscriptionOrde
   } as SubscriptionOrder;
 }
 
-function makeOrders(rows: SubscriptionOrder[], page = 1, pageSize = 20, total = rows.length): SubscriptionOrders {
+function makeOrders(
+  rows: SubscriptionOrder[],
+  page = 1,
+  pageSize = 20,
+  total = rows.length,
+): SubscriptionOrders {
   return {
     orders: rows,
     pagination: { page, pageSize, total },

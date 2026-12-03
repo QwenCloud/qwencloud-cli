@@ -11,6 +11,7 @@ import {
   handleError,
 } from '../../src/utils/errors.js';
 import { EXIT_CODES } from '../../src/utils/exit-codes.js';
+import { GatewayEnvelopeError, GatewayBusinessError } from '../../src/api/request-adapter.js';
 
 describe('CliError', () => {
   it('creates error with correct properties', () => {
@@ -109,6 +110,31 @@ describe('handleError', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it.each([
+    new GatewayEnvelopeError('401', 'Mock unauthenticated'),
+    Object.assign(new GatewayEnvelopeError('401', 'Mock unauthenticated'), { code: 401 }),
+    new GatewayEnvelopeError('BailianGateway.Login.NotLogined', 'Mock login missing'),
+    new GatewayBusinessError('BailianGateway.Login.NotLogined', 'Mock login missing'),
+  ])('maps trusted authentication envelope errors to a login hint and exit two', (error) => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    expect(catchHandledError(error, 'json').exitCode).toBe(2);
+    expect(JSON.parse(String(stderr.mock.calls[0]![0]))).toMatchObject({
+      error: {
+        code: 'AUTH_REQUIRED',
+        message: 'Not authenticated. Run: qwencloud login',
+        exit_code: 2,
+      },
+    });
+  });
+
+  it('keeps a numeric business error code distinct from an authentication envelope', () => {
+    vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    expect(
+      catchHandledError(new GatewayBusinessError('401', 'Mock business rejection'), 'json')
+        .exitCode,
+    ).toBe(1);
   });
 
   it('handles CliError in table format', () => {

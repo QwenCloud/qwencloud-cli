@@ -24,7 +24,12 @@ vi.mock('../../src/auth/pkce.js', () => ({
   selectAuthMode: vi.fn(() => 'device-flow'),
 }));
 
-import { resolveCredentials, isTokenExpired, tryExtractUserFromToken, clearCredentials } from '../../src/auth/credentials.js';
+import {
+  resolveCredentials,
+  isTokenExpired,
+  tryExtractUserFromToken,
+  clearCredentials,
+} from '../../src/auth/credentials.js';
 
 const mockResolveCredentials = resolveCredentials as ReturnType<typeof vi.fn>;
 const mockIsTokenExpired = isTokenExpired as ReturnType<typeof vi.fn>;
@@ -37,7 +42,8 @@ const mockClearCredentials = clearCredentials as ReturnType<typeof vi.fn>;
 
 function makeCredentials(overrides: Partial<Credentials> = {}): Credentials {
   return {
-    access_token: 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1aWQtMTIzIiwiZXhwIjoxNzk1MDAwMDAwLCJlbWFpbCI6ImRldkB0ZXN0LnF3ZW5jbG91ZC5jb20ifQ.sig',
+    access_token:
+      'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1aWQtMTIzIiwiZXhwIjoxNzk1MDAwMDAwLCJlbWFpbCI6ImRldkB0ZXN0LnF3ZW5jbG91ZC5jb20ifQ.sig',
     expires_at: new Date(Date.now() + 86400000).toISOString(),
     user: { email: 'dev@test.qwencloud.com', aliyunId: 'uid-123' },
     ...overrides,

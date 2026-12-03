@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { runCommand } from '../../helpers/run-command.js';
 import { renderInkForTest, clearRenderedFrames } from '../../helpers/ink-render-mock.js';
+import { billingSummaryNote } from '../../../src/commands/billing/deprecation.js';
 import type { SettleBillSummary } from '../../../src/types/billing-extra.js';
 
 const holder = {
@@ -19,9 +20,15 @@ vi.mock('../../../src/services/index.js', () => ({
   createServices: () => ({
     billingService: holder.billingService,
     subscriptionService: { getStatus: vi.fn(), listOrders: vi.fn() },
-    apiClient: {}, authClient: {}, cache: {},
-    freetierService: {}, codingplanService: {}, tokenplanService: {},
-    modelsService: {}, usageService: {}, authService: {},
+    apiClient: {},
+    authClient: {},
+    cache: {},
+    freetierService: {},
+    codingplanService: {},
+    tokenplanService: {},
+    modelsService: {},
+    usageService: {},
+    authService: {},
   }),
 }));
 vi.mock('../../../src/auth/credentials.js', () => ({ ensureAuthenticated: () => ({}) }));
@@ -70,7 +77,8 @@ beforeEach(() => {
 
 function buildSummary(program: import('commander').Command) {
   const billing = program.command('billing');
-  const cmd = billing.command('summary')
+  const cmd = billing
+    .command('summary')
     .option('--from <m>')
     .option('--to <m>')
     .option('--charge-type <t>');
@@ -81,7 +89,14 @@ describe('billing summary command', () => {
   it('JSON mode → 3 amount fields all preserved as strings', async () => {
     holder.billingService.getSettleBillSummary.mockResolvedValue(makeSummary());
     const r = await runCommand(buildSummary, [
-      'billing', 'summary', '--from', '2026-04', '--to', '2026-04', '--format', 'json',
+      'billing',
+      'summary',
+      '--from',
+      '2026-04',
+      '--to',
+      '2026-04',
+      '--format',
+      'json',
     ]);
     const payload = JSON.parse(r.stdout);
     for (const field of ['pretaxAmount', 'tax', 'aftertaxAmount']) {
@@ -97,7 +112,14 @@ describe('billing summary command', () => {
       makeSummary({ period: { from: '2026-03', to: '2026-04' } }),
     );
     await runCommand(buildSummary, [
-      'billing', 'summary', '--from', '2026-03', '--to', '2026-04', '--format', 'json',
+      'billing',
+      'summary',
+      '--from',
+      '2026-03',
+      '--to',
+      '2026-04',
+      '--format',
+      'json',
     ]);
     const opts = holder.billingService.getSettleBillSummary.mock.calls[0][0];
     expect(opts.from).toBe('2026-03');
@@ -117,7 +139,14 @@ describe('billing summary command', () => {
   it('amount precision preserved (12-decimal field round-trip)', async () => {
     holder.billingService.getSettleBillSummary.mockResolvedValue(
       makeSummary({
-        cycles: [{ billingCycle: '2026-04', pretaxAmount: '0.000000000003', tax: '0', aftertaxAmount: '0.000000000003' }],
+        cycles: [
+          {
+            billingCycle: '2026-04',
+            pretaxAmount: '0.000000000003',
+            tax: '0',
+            aftertaxAmount: '0.000000000003',
+          },
+        ],
         totals: { pretaxAmount: '0.000000000003', tax: '0', aftertaxAmount: '0.000000000003' },
       }),
     );
@@ -133,5 +162,36 @@ describe('billing summary command', () => {
     );
     const r = await runCommand(buildSummary, ['billing', 'summary', '--format', 'json']);
     expect(r.exitCode).toBe(1);
+  });
+});
+
+describe('billing summary deprecation reminder', () => {
+  it('JSON mode carries the shared note as a top-level field', async () => {
+    holder.billingService.getSettleBillSummary.mockResolvedValue(makeSummary());
+    const r = await runCommand(buildSummary, ['billing', 'summary', '--format', 'json']);
+    expect(JSON.parse(r.stdout).note).toBe(billingSummaryNote());
+  });
+
+  it('text mode writes the same note to stderr exactly once', async () => {
+    holder.billingService.getSettleBillSummary.mockResolvedValue(makeSummary());
+    const r = await runCommand(buildSummary, ['billing', 'summary', '--format', 'text']);
+    const reminders = r.stderr.split('\n').filter((line) => line.includes('deprecated'));
+    expect(reminders).toEqual([billingSummaryNote()]);
+  });
+
+  it('keeps the reminder off stdout so the rendered output stays parseable', async () => {
+    holder.billingService.getSettleBillSummary.mockResolvedValue(makeSummary());
+    const r = await runCommand(buildSummary, ['billing', 'summary', '--format', 'text']);
+    expect(r.stdout).not.toContain('deprecated');
+  });
+
+  it('omits the reminder when the call fails', async () => {
+    holder.billingService.getSettleBillSummary.mockRejectedValue(
+      Object.assign(new Error('401'), { status: 401 }),
+    );
+    const r = await runCommand(buildSummary, ['billing', 'summary', '--format', 'json']);
+    expect(r.exitCode).toBe(1);
+    expect(r.stdout).not.toContain('deprecated');
+    expect(r.stderr).not.toContain('deprecated');
   });
 });

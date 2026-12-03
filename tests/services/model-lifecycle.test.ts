@@ -26,7 +26,9 @@ function listModel(id: string, offlineTime?: string): Model {
     modality: { input: ['text'], output: ['text'] },
     can_try: true,
     free_tier: { mode: 'standard', quota: null },
-    ...(offlineTime ? { lifecycle: { status: 'retiring' as const, offline_time: offlineTime } } : {}),
+    ...(offlineTime
+      ? { lifecycle: { status: 'retiring' as const, offline_time: offlineTime } }
+      : {}),
   };
 }
 

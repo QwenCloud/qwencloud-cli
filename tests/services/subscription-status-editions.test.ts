@@ -86,6 +86,8 @@ function apiClient() {
       return { Data: { TotalCount: 0, TotalValue: '0', TotalSurplusValue: '0' } };
     if (options.action === 'CheckTokenPlanAutoRenewal') return { Data: { AutoRenewal: 0 } };
     if (options.action === 'DescribeFrInstances') return { Data: [], TotalCount: 0 };
+    if (options.action === 'GetSubscriptionSeatDetails')
+      return { Success: true, Data: { Items: [], PageNo: 1, PageSize: 100, Total: 0 } };
     if (options.action === 'GetSubscriptionDetail') return { Data: [], TotalCount: 0 };
     if (options.action === 'QueryOrderList') return { Data: [], TotalCount: 0 };
     return {};
@@ -219,6 +221,189 @@ describe('Aggregate subscription edition preservation', () => {
     NextCycleFlushTime: '2026-12-01T00:00:00Z',
     EquityList: [{ EquityCode: 'CREDITS', TotalValue: '100.00', SurplusValue: '66.66' }],
   };
+
+  it('keeps different quota windows separate in token-only output', async () => {
+    const api = seatContractApi([
+      {
+        ...completeSeat,
+        EquityList: [{ EquityCode: 'CREDITS', TotalValue: '100', SurplusValue: '50' }],
+      },
+      {
+        ...completeSeat,
+        SpecType: 'pro',
+        NextCycleFlushTime: '2026-12-02T00:00:00Z',
+        EquityList: [{ EquityCode: 'CREDITS', TotalValue: '200', SurplusValue: '100' }],
+      },
+    ]);
+    const token = await api.service.getStatus({ plan: 'token' });
+    expect(token.data?.quota).toBeNull();
+    expect(token.data?.team?.status).toBe('active');
+    expect(token.data?.team?.seatSummaries).toMatchObject([
+      { totalCredits: '100', remainingCredits: '50', resetAt: '2026-12-01T00:00:00.000Z' },
+      { totalCredits: '200', remainingCredits: '100', resetAt: '2026-12-02T00:00:00.000Z' },
+    ]);
+    expect(token.diagnostics).toContainEqual(
+      expect.objectContaining({
+        api: 'GetSeatSubscriptionSummary',
+        errorCode: 'ConflictingCreditWindows',
+      }),
+    );
+    const combined = await api.service.getStatus();
+    expect(combined.data?.quota).toEqual({ total: 300, remaining: 150, usedPct: 50 });
+  });
+
+  it.each([undefined, ''])(
+    'checks quota windows for a group with SpecType %j',
+    async (specType) => {
+      const api = seatContractApi([
+        {
+          ...completeSeat,
+          EquityList: [{ EquityCode: 'CREDITS', TotalValue: '100', SurplusValue: '50' }],
+        },
+        {
+          ...completeSeat,
+          SpecType: specType,
+          NextCycleFlushTime: '2026-12-02T00:00:00Z',
+          EquityList: [{ EquityCode: 'CREDITS', TotalValue: '200', SurplusValue: '100' }],
+        },
+      ]);
+      const original = api.callFlatApi.getMockImplementation()!;
+      api.callFlatApi.mockImplementation(async (options) =>
+        options.action === 'GetSubscriptionSummary'
+          ? { Data: { TotalCount: 2, TotalValue: '300', TotalSurplusValue: '150' } }
+          : original(options),
+      );
+      const result = await api.service.getStatus({ plan: 'token' });
+      expect(result.data?.quota).toBeNull();
+      expect(result.data?.team?.seatSummary?.groups).toHaveLength(2);
+      expect(result.data?.team?.seatSummaries).toHaveLength(1);
+      expect(result.diagnostics).toContainEqual(
+        expect.objectContaining({
+          api: 'GetSeatSubscriptionSummary',
+          errorCode: 'ConflictingCreditWindows',
+        }),
+      );
+    },
+  );
+
+  it.each([false, true])(
+    'preserves same-window Credits when only the total seat count is invalid (amounts: %j)',
+    async (hasAmounts) => {
+      const api = seatContractApi([
+        {
+          ...completeSeat,
+          EquityList: [{ EquityCode: 'CREDITS', TotalValue: '100', SurplusValue: '50' }],
+        },
+        {
+          ...completeSeat,
+          SpecType: 'pro',
+          EquityList: [{ EquityCode: 'CREDITS', TotalValue: '200', SurplusValue: '100' }],
+        },
+      ]);
+      const original = api.callFlatApi.getMockImplementation()!;
+      api.callFlatApi.mockImplementation(async (options) =>
+        options.action === 'GetSubscriptionSummary'
+          ? {
+              Data: {
+                TotalCount: -1,
+                ...(hasAmounts ? { TotalValue: '300', TotalSurplusValue: '150' } : {}),
+              },
+            }
+          : original(options),
+      );
+      const result = await api.service.getStatus({ plan: 'token' });
+      const dedicated = await new SubscriptionTokenPlanService(api.client).getTokenPlanStatus({
+        edition: 'team',
+      });
+      expect(result.data?.quota).toEqual({ total: 300, remaining: 150, usedPct: 50 });
+      expect(result.failureExitCode).toBeUndefined();
+      expect(result.diagnostics).toContainEqual(
+        expect.objectContaining({ api: 'GetSubscriptionSummary', errorCode: 'InvalidSeatCount' }),
+      );
+      expect(result.diagnostics).not.toContainEqual(
+        expect.objectContaining({ api: 'GetSubscriptionSummary', errorCode: 'InvalidFields' }),
+      );
+      expect(dedicated.seatSummary?.total).toEqual(
+        hasAmounts
+          ? { seats: null, totalValue: '300', surplusValue: '150', unit: 'Credits' }
+          : null,
+      );
+      expect(dedicated.seatSummary?.groups).toMatchObject([
+        { totalValue: '100', surplusValue: '50' },
+        { totalValue: '200', surplusValue: '100' },
+      ]);
+    },
+  );
+
+  it.each(['EquityCode', 'EquityType'])(
+    'keeps non-Credits %s unknown in both dedicated status projections',
+    async (field) => {
+      const api = seatContractApi([
+        {
+          ...completeSeat,
+          EquityList: [{ [field]: 'REQUESTS', TotalValue: '100', SurplusValue: '50' }],
+        },
+      ]);
+      const result = await new SubscriptionTokenPlanService(api.client).getTokenPlanStatus({
+        edition: 'team',
+      });
+      expect(result.seatSummary?.groups[0]).toMatchObject({
+        seats: 1,
+        totalValue: null,
+        surplusValue: null,
+      });
+      expect(result.team?.seatSummary?.groups[0]).toMatchObject({
+        seats: 1,
+        totalValue: null,
+        surplusValue: null,
+      });
+      expect(result.diagnostics).toContainEqual(
+        expect.objectContaining({
+          api: 'GetSeatSubscriptionSummary',
+          errorCode: 'IncompleteCredits',
+        }),
+      );
+    },
+  );
+
+  it.each([
+    { source: 'TotalValue', output: 'totalValue' },
+    { source: 'TotalSurplusValue', output: 'surplusValue' },
+  ] as const)(
+    'preserves confirmed subscriptions with invalid $source precision',
+    async ({ source, output }) => {
+      const api = seatContractApi([completeSeat]);
+      const original = api.callFlatApi.getMockImplementation()!;
+      api.callFlatApi.mockImplementation(async (options) =>
+        options.action === 'GetSubscriptionSummary'
+          ? {
+              Data: {
+                TotalCount: 1,
+                TotalValue: '100',
+                TotalSurplusValue: '50',
+                [source]: '0.1234567890123',
+              },
+            }
+          : original(options),
+      );
+      const aggregate = await api.service.getStatus({ plan: 'token' });
+      const dedicated = await new SubscriptionTokenPlanService(api.client).getTokenPlanStatus({
+        edition: 'team',
+      });
+      expect(aggregate.failureExitCode).toBeUndefined();
+      expect(aggregate.data?.team?.status).toBe('active');
+      expect(aggregate.data?.quota).toBeNull();
+      expect(aggregate.data?.team?.seatSummary?.total?.[output]).toBeNull();
+      expect(dedicated.team?.seatSummary?.total?.[output]).toBeNull();
+      expect(dedicated.seatSummary?.total?.[output]).toBeNull();
+      expect(aggregate.diagnostics).toContainEqual(
+        expect.objectContaining({
+          api: 'GetSubscriptionSummary',
+          errorCode: 'InvalidFields',
+        }),
+      );
+    },
+  );
 
   const confirmedPersonalRenewal = {
     Success: true,
@@ -972,6 +1157,7 @@ describe('Aggregate subscription edition preservation', () => {
     api.callFlatApi.mockImplementation(async (options: FlatCall) => {
       if (options.action === 'GetSeatSubscriptionSummary') return { Data: seat };
       if (options.action === 'GetSubscriptionSummary') return { Data: summary };
+      if (options.action === 'GetSubscriptionSeatDetails') throw failure;
       if (options.action === 'GetSubscriptionDetail') throw failure;
       if (
         options.action === 'DescribeFrInstances' &&
@@ -982,6 +1168,95 @@ describe('Aggregate subscription edition preservation', () => {
     });
     return api;
   }
+
+  it.each(['Unit', 'UnitName', 'EquityUnit'])(
+    'does not confirm a failed subscription from a non-Credits %s summary',
+    async (field) => {
+      const api = unknownEditionsApi(
+        {},
+        { [field]: 'Requests', TotalValue: '100', TotalSurplusValue: '50' },
+      );
+      const result = await api.service.getStatus({ plan: 'token' });
+      expect(result.data).toBeNull();
+      expect(result.failureExitCode).toBe(3);
+      expect(result.diagnostics).toContainEqual(
+        expect.objectContaining({
+          api: 'GetSubscriptionSummary',
+          errorCode: 'InvalidFields',
+        }),
+      );
+    },
+  );
+
+  it.each(['Unit', 'UnitName', 'EquityUnit'])(
+    'rejects a non-Credits outer %s even when the nested summary declares Credits',
+    async (field) => {
+      const api = unknownEditionsApi({}, {});
+      const original = api.callFlatApi.getMockImplementation()!;
+      api.callFlatApi.mockImplementation(async (options) =>
+        options.action === 'GetSubscriptionSummary'
+          ? {
+              [field]: 'Requests',
+              Data: { Unit: 'Credits', TotalValue: '100', TotalSurplusValue: '50' },
+            }
+          : original(options),
+      );
+      const aggregate = await api.service.getStatus({ plan: 'token' });
+      const dedicated = await new SubscriptionTokenPlanService(api.client).getTokenPlanStatus({
+        edition: 'team',
+      });
+      expect(aggregate.data).toBeNull();
+      expect(aggregate.failureExitCode).toBe(3);
+      expect(dedicated.seatSummary?.total).toBeNull();
+      expect(dedicated.team?.seatSummary).toBeNull();
+      expect(aggregate.diagnostics).toContainEqual(
+        expect.objectContaining({ api: 'GetSubscriptionSummary', errorCode: 'InvalidFields' }),
+      );
+      expect(dedicated.diagnostics).toContainEqual(
+        expect.objectContaining({ api: 'GetSubscriptionSummary', errorCode: 'InvalidFields' }),
+      );
+    },
+  );
+
+  it.each(['Unit', 'UnitName', 'EquityUnit'])(
+    'retains the confirmed seat count when the outer %s rejects summary amounts',
+    async (field) => {
+      const api = unknownEditionsApi({}, {});
+      const original = api.callFlatApi.getMockImplementation()!;
+      api.callFlatApi.mockImplementation(async (options) =>
+        options.action === 'GetSubscriptionSummary'
+          ? {
+              [field]: 'Requests',
+              Data: { TotalCount: 2, TotalValue: '100', TotalSurplusValue: '50' },
+            }
+          : original(options),
+      );
+      const aggregate = await api.service.getStatus({ plan: 'token' });
+      const dedicated = await new SubscriptionTokenPlanService(api.client).getTokenPlanStatus({
+        edition: 'team',
+      });
+      const expected = { seats: 2, totalValue: null, surplusValue: null, unit: 'Credits' };
+      expect(aggregate.failureExitCode).toBeUndefined();
+      expect(aggregate.data?.team?.seatSummary?.total).toEqual(expected);
+      expect(dedicated.seatSummary?.total).toEqual(expected);
+      expect(dedicated.team?.seatSummary?.total).toEqual(expected);
+    },
+  );
+
+  it('preserves a confirmed seat count while rejecting a non-Credits summary amount', async () => {
+    const api = unknownEditionsApi(
+      {},
+      { TotalCount: 2, Unit: 'Requests', TotalValue: '100', TotalSurplusValue: '50' },
+    );
+    const result = await api.service.getStatus({ plan: 'token' });
+    expect(result.failureExitCode).toBeUndefined();
+    expect(result.data?.team?.seatSummary?.total).toEqual({
+      seats: 2,
+      totalValue: null,
+      surplusValue: null,
+      unit: 'Credits',
+    });
+  });
 
   it.each([
     { seat: {}, summary: { TotalCount: 2 } },
@@ -1018,7 +1293,7 @@ describe('Aggregate subscription edition preservation', () => {
         completeness: 'unknown',
         diagnostics: [
           {
-            api: 'GetSubscriptionDetail',
+            api: 'GetSubscriptionSeatDetails',
             errorCode: 'NETWORK_ERROR',
             errorMessage: 'The service could not be reached. Check your network connection.',
           },

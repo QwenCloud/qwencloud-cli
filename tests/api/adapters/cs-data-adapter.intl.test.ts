@@ -7,8 +7,77 @@ import {
 const SUBSCRIPTION = 'zeldaHttp.apikeyMgr./tokenplan/personal/api/v2/subscription';
 const QUOTA = 'zeldaHttp.apikeyMgr./tokenplan/personal/api/v2/quota-config';
 const USAGE = 'zeldaHttp.apikeyMgr./tokenplan/personal/api/v2/usage';
+const ADDONS = 'zeldaHttp.apikeyMgr./tokenplan/personal/api/v2/addon/list';
 const MODELS = 'zeldaHttp.dashscopeModel./zelda/api/v1/modelCenter/listTokenPlanModels';
 const PROVIDERS = 'zeldaHttp.dashscopeModel./zelda/api/v1/modelCenter/listModelProviders';
+const API_KEYS = 'zeldaEasy.bailian-dash-workspace.api-key.listApiKeys4Agent';
+
+describe('API Key metadata envelopes', () => {
+  it('wraps pagination without injecting a workspace and accepts the native success envelope', () => {
+    const request = buildCsDataRequest({
+      api: API_KEYS,
+      region: 'cn-beijing',
+      endpoint: 'https://cn-beijing-cs-data.qwencloud.com',
+      data: { pageNo: 2, pageSize: 100 },
+    });
+    const form = new URLSearchParams(request.body);
+    expect(form.get('region')).toBe('cn-beijing');
+    const params = JSON.parse(form.get('params') ?? '{}');
+    expect(params.Data.reqDTO).toEqual({ pageNo: 2, pageSize: 100 });
+    expect(params.Data.cornerstoneParam.consoleSite).toBe('CN_BEIJING_QWENCLOUD');
+    expect(params.Data.cornerstoneParam).not.toHaveProperty('switchAgent');
+    const business = { success: true, failed: false, data: { items: [], total: 0 } };
+    expect(
+      unwrapCsDataResponse(
+        {
+          code: '200',
+          successResponse: true,
+          data: { success: true, errorCode: '', DataV2: { ret: ['SUCCESS::ok'], data: business } },
+        },
+        API_KEYS,
+      ),
+    ).toEqual(business);
+  });
+  it.each([
+    { pageNo: 0, pageSize: 100 },
+    { pageNo: 1, pageSize: 101 },
+    { pageNo: 1, pageSize: 100, switchAgent: 1 },
+  ])('rejects invalid metadata parameters %s', (data) => {
+    expect(() => buildCsDataRequest({ api: API_KEYS, data })).toThrow();
+  });
+  it('keeps metadata authenticated and restricts regional access to the declared API', () => {
+    expect(() =>
+      buildCsDataRequest({ api: API_KEYS, authMode: 'none', data: { pageNo: 1, pageSize: 100 } }),
+    ).toThrow();
+    expect(() => buildCsDataRequest({ api: QUOTA, region: 'cn-beijing' })).toThrow();
+    expect(() =>
+      buildCsDataRequest({
+        api: API_KEYS,
+        region: 'unsupported',
+        data: { pageNo: 1, pageSize: 100 },
+      }),
+    ).toThrow();
+  });
+  it.each([{ success: false }, { success: true, failed: true }, { success: true, code: 'FAILED' }])(
+    'rejects explicit metadata failure %s',
+    (business) => {
+      expect(() =>
+        unwrapCsDataResponse(
+          {
+            code: '200',
+            successResponse: true,
+            data: {
+              success: true,
+              errorCode: '',
+              DataV2: { ret: ['SUCCESS::ok'], data: business },
+            },
+          },
+          API_KEYS,
+        ),
+      ).toThrow();
+    },
+  );
+});
 
 function successEnvelope(code: string | number, payload: unknown = { marker: 'business-result' }) {
   return {
@@ -30,6 +99,15 @@ describe('International cs-data request contract', () => {
     [SUBSCRIPTION, { commodityCode: 'sfm_tokenplansolo_public_intl' }],
     [QUOTA, {}],
     [USAGE, {}],
+    [
+      ADDONS,
+      {
+        commodityCode: 'sfm_tokenplansoloaddon_public_intl',
+        status: ['ACTIVE'],
+        pageNum: 1,
+        pageSize: 10,
+      },
+    ],
     [MODELS, { input: { pageNo: 1, pageSize: 20, edition: 'PERSONAL' } }],
     [PROVIDERS, {}],
   ])('constructs the allowed API %s with international routing', (api, data) => {
@@ -78,12 +156,20 @@ describe('International cs-data request contract', () => {
   it.each([
     [SUBSCRIPTION, { commodityCode: 'sfm_tokenplansolo_public_intl' }],
     [USAGE, {}],
+    [
+      ADDONS,
+      {
+        commodityCode: 'sfm_tokenplansoloaddon_public_intl',
+        status: ['ACTIVE'],
+        pageNum: 1,
+        pageSize: 10,
+      },
+    ],
   ])('rejects anonymous account access to %s', (api, data) => {
     expect(() => buildCsDataRequest({ api, data, authMode: 'none' })).toThrow();
   });
 
   it.each([
-    'zeldaHttp.apikeyMgr./tokenplan/personal/api/v2/addon/list',
     'zeldaHttp.apikeyMgr./tokenplan/personal/api/v2/purchase',
     'zeldaHttp.dashscopeModel./zelda/api/v1/modelCenter/unlisted',
   ])('rejects an API outside this read-only allowlist: %s', (api) => {
@@ -120,19 +206,76 @@ describe('International cs-data request contract', () => {
     expect(new URL(request.url).pathname).toBe('/cli/api.json');
     expect(new URL(request.url).origin).toBe('https://mock-gateway.test.qwencloud.com');
   });
+
+  it.each([
+    {
+      commodityCode: 'sfm_tokenplansoloaddon_public_cn',
+      status: ['ACTIVE'],
+      pageNum: 1,
+      pageSize: 10,
+    },
+    {
+      commodityCode: 'sfm_tokenplanteamsaddon_dp_intl',
+      status: ['ACTIVE'],
+      pageNum: 1,
+      pageSize: 10,
+    },
+    {
+      commodityCode: 'sfm_tokenplansoloaddon_public_intl',
+      status: 'ACTIVE',
+      pageNum: 1,
+      pageSize: 10,
+    },
+    {
+      commodityCode: 'sfm_tokenplansoloaddon_public_intl',
+      status: ['REFUNDED'],
+      pageNum: 1,
+      pageSize: 10,
+    },
+    {
+      commodityCode: 'sfm_tokenplansoloaddon_public_intl',
+      status: ['ACTIVE'],
+      pageNum: 0,
+      pageSize: 10,
+    },
+    {
+      commodityCode: 'sfm_tokenplansoloaddon_public_intl',
+      status: ['ACTIVE'],
+      pageNum: 1.5,
+      pageSize: 10,
+    },
+    {
+      commodityCode: 'sfm_tokenplansoloaddon_public_intl',
+      status: ['ACTIVE'],
+      pageNum: 1,
+      pageSize: 51,
+    },
+    {
+      commodityCode: 'sfm_tokenplansoloaddon_public_intl',
+      status: ['ACTIVE'],
+      pageNum: 1,
+      pageSize: 10,
+      orderId: 'mock-extra-query',
+    },
+  ])('rejects an incompatible individual add-on request %j', (data) => {
+    expect(() => buildCsDataRequest({ api: ADDONS, data })).toThrow();
+  });
 });
 
 describe('cs-data layered success contract', () => {
-  it.each([SUBSCRIPTION, QUOTA, USAGE])('accepts SUCCESS only for the personal API %s', (api) => {
-    const payload = { marker: 'personal-business' };
+  it.each([SUBSCRIPTION, QUOTA, USAGE, ADDONS])(
+    'accepts SUCCESS only for the personal API %s',
+    (api) => {
+      const payload = { marker: 'personal-business' };
 
-    expect(unwrapCsDataResponse(successEnvelope('SUCCESS', payload), api)).toEqual({
-      code: 'SUCCESS',
-      success: true,
-      data: payload,
-    });
-    expect(() => unwrapCsDataResponse(successEnvelope('200', payload), api)).toThrow();
-  });
+      expect(unwrapCsDataResponse(successEnvelope('SUCCESS', payload), api)).toEqual({
+        code: 'SUCCESS',
+        success: true,
+        data: payload,
+      });
+      expect(() => unwrapCsDataResponse(successEnvelope('200', payload), api)).toThrow();
+    },
+  );
 
   it.each([MODELS, PROVIDERS])('accepts 200 only for the model API %s', (api) => {
     const payload = { marker: 'model-business' };

@@ -1,4 +1,5 @@
 import { createElement } from 'react';
+import { stripVTControlCharacters } from 'node:util';
 import { render } from 'ink-testing-library';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createProgram } from '../../../src/cli.js';
@@ -354,7 +355,7 @@ describe('Selected team partial status through validated service responses', () 
         expect(output.stdout).not.toContain('CREDITS (REMAINING / TOTAL)');
         expect(output.stdout).not.toContain('Some seat fields are unknown.');
         expect(output.stdout).not.toContain('historical seats hidden');
-        expect(output.stdout).not.toMatch(/\x1b/);
+        expect(output.stdout).not.toContain(String.fromCharCode(27));
       }
       expect(result).toEqual(before);
     },
@@ -651,7 +652,7 @@ describe('Supported model presentation', () => {
         ];
 
         const output = await humanCatalog(result, format);
-        const plain = output.replace(/\u001B\[[0-?]*[ -/]*[@-~]/g, '');
+        const plain = stripVTControlCharacters(output);
         const joined = plain.replace(/\s+/g, ' ');
 
         expect(joined).toContain('mock-supported-model');

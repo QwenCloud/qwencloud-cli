@@ -38,6 +38,7 @@ import {
   API_PRODUCT_MODEL_STUDIO_REGIONAL,
   API_ACTION_GENERATE_CLI_ACCESS_TOKEN,
   API_VERSION_GENERATE_CLI_ACCESS_TOKEN,
+  API_KEY_LIST,
 } from '../types/api-routes.js';
 import { CliError, authRequiredError } from '../utils/errors.js';
 import { site } from '../site.js';
@@ -124,6 +125,8 @@ export interface CallFlatApiOptions {
   action: string;
   /** Optional API version at the request root, never inside params. */
   version?: string;
+  /** Region of a derived credential issuance request. */
+  region?: string;
   params?: Record<string, unknown>;
   /** Attach a Bearer token when logged in, omit silently otherwise. */
   authOptional?: boolean;
@@ -137,6 +140,8 @@ export interface CallFlatApiOptions {
 export interface CallCsDataApiOptions<T> {
   api: string;
   data?: Record<string, unknown>;
+  /** Explicit region for API Key metadata; other APIs retain the default region. */
+  region?: string;
   /** Only explicitly allowlisted public APIs may opt out of authentication. */
   authMode?: 'required' | 'none';
   signal?: AbortSignal;
@@ -146,6 +151,8 @@ export interface CallCsDataApiOptions<T> {
 export interface CallEnvelopeApiOptions {
   api: string;
   data: Record<string, unknown>;
+  /** Request-local region, paired with its console site. */
+  region?: string;
   cornerstoneParam?: Record<string, unknown>;
   /** Tenant ID for cross-workspace queries. */
   switchAgent?: number;
@@ -203,6 +210,7 @@ export function createApiClient(opts?: CreateApiClientOptions): ApiClient {
         version: input.version,
         params: input.params,
         authOptional: input.authOptional,
+        region: input.region,
       });
       const raw = await base.request<RawApiEnvelope<unknown>>({
         url: adapted.url,
@@ -243,6 +251,7 @@ export function createApiClient(opts?: CreateApiClientOptions): ApiClient {
         data: input.data,
         cornerstoneParam: input.cornerstoneParam,
         switchAgent: input.switchAgent,
+        region: input.region,
       });
 
       const adapted = buildRequest('B', {
@@ -250,6 +259,7 @@ export function createApiClient(opts?: CreateApiClientOptions): ApiClient {
         action: '',
         gatewayApi: input.api,
         gatewayData: envelopePayload.data,
+        region: input.region,
       });
 
       const raw = await base.request<RawApiEnvelope<unknown>>({
@@ -289,11 +299,21 @@ export function createApiClient(opts?: CreateApiClientOptions): ApiClient {
       if (!input || typeof input.parse !== 'function') {
         throw new GatewayShapeError('cs-data response parser is required');
       }
-      const context = opts?.csDataContext ?? defaultCsDataContext();
+      if (input.region !== undefined && input.api !== API_KEY_LIST) {
+        throw new GatewayShapeError('Unsupported regional cs-data API');
+      }
+      const expectedContext =
+        input.region === undefined
+          ? {
+              region: site.defaults.region,
+              gateway: `${site.csDataEndpoint.replace(/\/+$/, '')}/cli/api.json`,
+            }
+          : defaultCsDataContext(input.region);
+      const context = opts?.csDataContext ?? defaultCsDataContext(input.region);
       if (
         context.issuer !== `${API_ENDPOINT}/data/v2/api.json` ||
-        context.region !== site.defaults.region ||
-        context.gateway !== `${site.csDataEndpoint.replace(/\/+$/, '')}/cli/api.json` ||
+        context.region !== expectedContext.region ||
+        context.gateway !== expectedContext.gateway ||
         context.environment !== 'production' ||
         context.site !== site.key
       ) {
@@ -324,6 +344,7 @@ export function createApiClient(opts?: CreateApiClientOptions): ApiClient {
           product: API_PRODUCT_MODEL_STUDIO_REGIONAL,
           action: API_ACTION_GENERATE_CLI_ACCESS_TOKEN,
           version: API_VERSION_GENERATE_CLI_ACCESS_TOKEN,
+          ...(input.api === API_KEY_LIST ? { region: context.region } : {}),
           params: {},
           signal,
           authorization: { bearerToken: session.credentials.access_token },
@@ -338,6 +359,7 @@ export function createApiClient(opts?: CreateApiClientOptions): ApiClient {
           throw new GatewayShapeError('Token issuance returned an invalid derived credential');
         return raw.cliAccessToken;
       };
+      const transient = input.api === API_KEY_LIST;
       const invoke = async (expected: CsDataSession): Promise<T> => {
         const session = currentCsDataSession(context, expected, budget.signal);
         if (!session.token) throw authRequiredError();
@@ -376,6 +398,8 @@ export function createApiClient(opts?: CreateApiClientOptions): ApiClient {
           issue,
           budget.signal,
           budget.remaining(),
+          undefined,
+          transient,
         );
         try {
           return await invoke(acquired.session);
@@ -383,7 +407,7 @@ export function createApiClient(opts?: CreateApiClientOptions): ApiClient {
           if (!(error instanceof CsDataAuthenticationError)) throw error;
           checkCsDataSignal(budget.signal);
           if (acquired.fresh) {
-            invalidateCsDataCredential(acquired.session);
+            invalidateCsDataCredential(acquired.session, transient);
             throw error;
           }
           const refreshed = await acquireCsDataSession(
@@ -392,12 +416,13 @@ export function createApiClient(opts?: CreateApiClientOptions): ApiClient {
             budget.signal,
             budget.remaining(),
             acquired.session,
+            transient,
           );
           try {
             return await invoke(refreshed.session);
           } catch (retryError) {
             if (retryError instanceof CsDataAuthenticationError) {
-              invalidateCsDataCredential(refreshed.session);
+              invalidateCsDataCredential(refreshed.session, transient);
             }
             throw retryError;
           }

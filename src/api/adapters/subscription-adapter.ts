@@ -25,6 +25,7 @@ import type {
   OrderDetail,
   OrderDetailLine,
 } from '../../types/subscription.js';
+import { isOrderPriceHidden } from '../../utils/order-price-visibility.js';
 
 // ────────────────────────────────────────────────────────────────────
 // Helpers
@@ -179,16 +180,18 @@ export function transformOrderList(raw: QueryOrderListResponse | null | undefine
     orderType: o.OrderType ?? '',
     // Compatible with multiple API response versions.
     orderTime: o.GmtCreate ?? o.GmtPay ?? o.OrderTime ?? '',
-    amount: toAmountString(
-      o.PayAmount ??
-        o.TradeAmount ??
-        o.CashAmount ??
-        o.OriginalAmount ??
-        o.PostTaxAmount ??
-        o.PretaxAmount ??
-        o.Amount,
-      '0',
-    ),
+    amount: isOrderPriceHidden(o)
+      ? null
+      : toAmountString(
+          o.PayAmount ??
+            o.TradeAmount ??
+            o.CashAmount ??
+            o.OriginalAmount ??
+            o.PostTaxAmount ??
+            o.PretaxAmount ??
+            o.Amount,
+          '0',
+        ),
     currency: o.Currency ?? o.SettCurrency,
     status: o.OrderStatus ?? o.Status ?? '',
   }));

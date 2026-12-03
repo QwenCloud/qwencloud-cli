@@ -15,8 +15,22 @@ describe('buildModelListViewModel', () => {
         },
         pricing: {
           tiers: [
-            { label: '≤ 256K tokens', input: 0.50, output: 3.00, cache_creation: 0.625, cache_read: 0.05, unit: 'USD/1M tokens' },
-            { label: '256K – 1M tokens', input: 2.00, output: 6.00, cache_creation: 2.50, cache_read: 0.20, unit: 'USD/1M tokens' },
+            {
+              label: '≤ 256K tokens',
+              input: 0.5,
+              output: 3.0,
+              cache_creation: 0.625,
+              cache_read: 0.05,
+              unit: 'USD/1M tokens',
+            },
+            {
+              label: '256K – 1M tokens',
+              input: 2.0,
+              output: 6.0,
+              cache_creation: 2.5,
+              cache_read: 0.2,
+              unit: 'USD/1M tokens',
+            },
           ],
         },
       },
@@ -89,15 +103,17 @@ describe('buildModelListViewModel', () => {
 
   it('calculates freeTierRemainingPct correctly', () => {
     const vm = buildModelListViewModel({
-      models: [{
-        id: 'test',
-        modality: { input: ['text'], output: ['text'] },
-        can_try: true,
-        free_tier: {
-          mode: 'standard',
-          quota: { remaining: 333000, total: 1000000, unit: 'tokens', used_pct: 66.7 },
+      models: [
+        {
+          id: 'test',
+          modality: { input: ['text'], output: ['text'] },
+          can_try: true,
+          free_tier: {
+            mode: 'standard',
+            quota: { remaining: 333000, total: 1000000, unit: 'tokens', used_pct: 66.7 },
+          },
         },
-      }],
+      ],
       total: 1,
     });
     expect(vm.rows[0].freeTierRemainingPct).toBe(33.3);
@@ -105,12 +121,14 @@ describe('buildModelListViewModel', () => {
 
   it('returns undefined freeTierRemainingPct when no quota', () => {
     const vm = buildModelListViewModel({
-      models: [{
-        id: 'test',
-        modality: { input: ['text'], output: ['text'] },
-        can_try: true,
-        free_tier: { mode: 'only', quota: null },
-      }],
+      models: [
+        {
+          id: 'test',
+          modality: { input: ['text'], output: ['text'] },
+          can_try: true,
+          free_tier: { mode: 'only', quota: null },
+        },
+      ],
       total: 1,
     });
     expect(vm.rows[0].freeTierRemainingPct).toBeUndefined();

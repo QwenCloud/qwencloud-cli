@@ -37,6 +37,7 @@ import { site } from '../site.js';
 import { API_PRODUCT_ACCOUNT_CENTER } from '../types/api-routes.js';
 import { CliError } from '../utils/errors.js';
 import { EXIT_CODES } from '../utils/exit-codes.js';
+import { querySubscriptionOrders } from './subscription-orders.js';
 
 const API_PRODUCT_BSS = 'BssOpenAPI-V3';
 const STATUS_SOFT_TIMEOUT_MS = 35_000;
@@ -225,7 +226,7 @@ export class SubscriptionService {
         .filter(Boolean)
         .join(',');
       const ordersResult = await awaitCsDataOperation(
-        this.listOrders({
+        this.listRecentOrdersLegacy({
           signal: opts.signal,
           page: 1,
           pageSize: 3,
@@ -279,6 +280,10 @@ export class SubscriptionService {
   }
 
   async listOrders(opts: ListOrdersOptions): Promise<SubscriptionOrdersResult> {
+    return querySubscriptionOrders(this.apiClient, opts);
+  }
+
+  private async listRecentOrdersLegacy(opts: ListOrdersOptions): Promise<SubscriptionOrdersResult> {
     opts.signal?.throwIfAborted();
     const cacheKey = `orders:${opts.from ?? ''}:${opts.to ?? ''}:${opts.type ?? ''}:${opts.page}:${opts.pageSize}:${opts.commodityCodeList ?? ''}`;
 

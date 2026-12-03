@@ -23,6 +23,7 @@ interface PendingIssue {
   promise: Promise<CsDataSession>;
 }
 const pendingIssues = new Map<string, PendingIssue>();
+const ISSUE_TIMEOUT_MS = 60_000;
 
 export function checkCsDataSignal(signal: AbortSignal): void {
   if (!signal.aborted) return;
@@ -145,7 +146,13 @@ function saveCachedToken(key: string, token: string): void {
   }
 }
 
-export function invalidateCsDataCredential(expected: CsDataSession): void {
+const transientTokens = new Map<string, string>();
+
+export function invalidateCsDataCredential(expected: CsDataSession, transient = false): void {
+  if (transient) {
+    if (transientTokens.get(expected.key) === expected.token) transientTokens.delete(expected.key);
+    return;
+  }
   if (!expected.token || readCachedToken(expected.key) !== expected.token) return;
   try {
     unlinkSync(`${getCredentialsPath()}.console`);
@@ -160,16 +167,19 @@ export async function acquireCsDataSession(
   signal: AbortSignal,
   remainingMs: number,
   rejected?: CsDataSession,
+  transient = false,
 ): Promise<{ session: CsDataSession; fresh: boolean }> {
   checkCsDataSignal(signal);
   if (remainingMs <= 0) throw new RequestTimeoutError(0, 'cs-data request');
   const session = rejected ? currentCsDataSession(context, rejected, signal) : readSession(context);
-  const cached = readCachedToken(session.key);
+  const cached = transient ? transientTokens.get(session.key) : readCachedToken(session.key);
   if (cached && cached !== session.credentials.access_token && cached !== rejected?.token)
     return { session: { ...session, token: cached }, fresh: false };
-  let pending = pendingIssues.get(session.key);
+  const issueKey = transient ? `memory:${session.key}` : session.key;
+  let pending = pendingIssues.get(issueKey);
   if (!pending || pending.controller.signal.aborted) {
-    const controller = new AbortController();
+    const budget = createCsDataBudget(undefined, ISSUE_TIMEOUT_MS);
+    const controller = budget.controller;
     const created: PendingIssue = { controller, users: 0, promise: Promise.resolve(session) };
     created.promise = Promise.resolve()
       .then(async () => {
@@ -181,22 +191,27 @@ export async function acquireCsDataSession(
         if (!isCredentialToken(token) || token === session.credentials.access_token)
           throw configError('Token issuance returned an invalid credential.');
         currentCsDataSession(context, session, controller.signal);
-        saveCachedToken(session.key, token);
+        if (transient) {
+          if (transientTokens.size >= 50)
+            transientTokens.delete(transientTokens.keys().next().value!);
+          transientTokens.set(session.key, token);
+        } else saveCachedToken(session.key, token);
         return { ...session, token };
       })
       .finally(() => {
-        if (pendingIssues.get(session.key) === created) pendingIssues.delete(session.key);
+        budget.dispose();
+        if (pendingIssues.get(issueKey) === created) pendingIssues.delete(issueKey);
       });
-    pendingIssues.set(session.key, created);
+    pendingIssues.set(issueKey, created);
     pending = created;
   }
   pending.users += 1;
-  const budget = createCsDataBudget(signal, remainingMs);
+  const waiter = createCsDataBudget(signal, remainingMs);
   try {
-    const acquired = await awaitCsDataOperation(pending.promise, budget.signal);
-    return { session: currentCsDataSession(context, acquired, budget.signal), fresh: true };
+    const acquired = await awaitCsDataOperation(pending.promise, waiter.signal);
+    return { session: currentCsDataSession(context, acquired, waiter.signal), fresh: true };
   } finally {
-    budget.dispose();
+    waiter.dispose();
     pending.users -= 1;
     if (pending.users === 0) pending.controller.abort();
   }

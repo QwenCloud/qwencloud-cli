@@ -21,7 +21,7 @@ export async function withSpinner<T>(
   fn: () => Promise<T>,
   format?: string,
 ): Promise<T> {
-  const silent = format === 'json' || !process.stdout.isTTY;
+  const silent = format === 'json' || format === 'text' || !process.stdout.isTTY;
 
   if (silent) return fn();
 

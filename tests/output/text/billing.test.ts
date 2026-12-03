@@ -38,7 +38,9 @@ describe('renderTextBillingLimit', () => {
     const calls = (console.log as ReturnType<typeof vi.fn>).mock.calls.flat();
     expect(calls.some((c: string) => c.includes('Status') && c.includes('Active'))).toBe(true);
     expect(calls.some((c: string) => c.includes('Limit') && c.includes('$1,000.00'))).toBe(true);
-    expect(calls.some((c: string) => c.includes('Alert threshold') && c.includes('80%'))).toBe(true);
+    expect(calls.some((c: string) => c.includes('Alert threshold') && c.includes('80%'))).toBe(
+      true,
+    );
   });
 
   it('renders currency line', () => {
@@ -85,7 +87,9 @@ describe('renderTextBillingBreakdown', () => {
     renderTextBillingBreakdown(makeVm());
     const calls = (console.log as ReturnType<typeof vi.fn>).mock.calls.flat();
     expect(calls.some((c: string) => c.includes('Period') && c.includes('2025-03-01'))).toBe(true);
-    expect(calls.some((c: string) => c.includes('Charge Type') && c.includes('postpaid'))).toBe(true);
+    expect(calls.some((c: string) => c.includes('Charge Type') && c.includes('postpaid'))).toBe(
+      true,
+    );
   });
 
   it('renders table with row data', () => {
@@ -95,10 +99,13 @@ describe('renderTextBillingBreakdown', () => {
     expect(calls.some((c: string) => c.includes('$12.50'))).toBe(true);
   });
 
-  it('renders TOTAL row', () => {
-    renderTextBillingBreakdown(makeVm());
+  it('renders the total after records and before the truncation notice', () => {
+    renderTextBillingBreakdown(makeVm({ truncationNotice: 'Showing top 1 / 50' }));
     const calls = (console.log as ReturnType<typeof vi.fn>).mock.calls.flat();
-    expect(calls.some((c: string) => c.includes('TOTAL'))).toBe(true);
+    const total = calls.indexOf('TOTAL: $12.50');
+    expect(total).toBeGreaterThan(calls.findIndex((c: string) => c.includes('Qwen Max')));
+    expect(total).toBeLessThan(calls.indexOf('  Showing top 1 / 50'));
+    expect(calls[total]).not.toContain('│');
   });
 
   it('renders truncation notice when present', () => {
@@ -146,7 +153,9 @@ describe('renderTextBillingSummary', () => {
   it('renders charge type when defined', () => {
     renderTextBillingSummary(makeVm());
     const calls = (console.log as ReturnType<typeof vi.fn>).mock.calls.flat();
-    expect(calls.some((c: string) => c.includes('Charge Type') && c.includes('postpaid'))).toBe(true);
+    expect(calls.some((c: string) => c.includes('Charge Type') && c.includes('postpaid'))).toBe(
+      true,
+    );
   });
 
   it('does not render charge type when undefined', () => {

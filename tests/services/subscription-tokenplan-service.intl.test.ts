@@ -122,8 +122,8 @@ function teamResponse(action: string): unknown {
           },
         ],
       };
-    case 'GetSubscriptionDetail':
-      return { Data: [], TotalCount: 0 };
+    case 'GetSubscriptionSeatDetails':
+      return { Success: true, Data: { Items: [], Total: 0, PageNo: 1, PageSize: 100 } };
     default:
       return {};
   }
@@ -242,19 +242,20 @@ describe('Status seat detail collection', () => {
     SpecType: 'standard',
     Status: 'NORMAL',
     MemberId: '',
-    EquityList: [{ CycleTotalValue: '25000', CycleSurplusValue: '20000' }],
+    AssignedStatus: 'UNASSIGNED',
+    EquityList: [{ EquityType: 'CREDITS', CycleTotalValue: '25000', CycleSurplusValue: '20000' }],
     ...fields,
   });
   const page = (items: unknown[], total: unknown = items.length, current = 1) => ({
     Success: true,
     Code: 'Success',
-    Data: { SubscriptionList: items, TotalCount: total, CurrentPage: current, PageSize: 100 },
+    Data: { Items: items, Total: total, PageNo: current, PageSize: 100 },
   });
 
   it('collects pages with one team commodity and hides confirmed historical seats', async () => {
     const api = makeApiClient();
     api.callFlatApi.mockImplementation(async ({ params }: FlatCall) => {
-      const current = Number(params?.pageNo);
+      const current = Number(params?.PageNo);
       return page(
         Array.from({ length: current === 1 ? 100 : 50 }, (_, n) =>
           seat((current - 1) * 100 + n, { Status: n === 0 ? 'REFUNDED' : 'NORMAL' }),
@@ -278,20 +279,28 @@ describe('Status seat detail collection', () => {
     expect(api.callFlatApi).toHaveBeenCalledTimes(2);
     const requests = api.callFlatApi.mock.calls.map(([options]) => options);
     expect(requests[0].params).toEqual({
-      productCode: 'sfm_tokenplanteams_dp_intl',
-      pageNo: 1,
-      pageSize: 100,
+      PageNo: 1,
+      PageSize: 100,
+      Locale: 'en-US',
+      SortType: 'GMT_MODIFIED_DESC',
+      StatusListStr: JSON.stringify(['CREATING', 'NORMAL', 'LIMIT']),
     });
     expect(requests[1].params).toEqual({
-      productCode: 'sfm_tokenplanteams_dp_intl',
-      pageNo: 2,
-      pageSize: 100,
+      PageNo: 2,
+      PageSize: 100,
+      Locale: 'en-US',
+      SortType: 'GMT_MODIFIED_DESC',
+      StatusListStr: JSON.stringify(['CREATING', 'NORMAL', 'LIMIT']),
     });
     expect(requests[0].signal).toBe(requests[1].signal);
   });
 
   it.each([
-    { name: 'missing total', response: { Data: [seat(1)] }, code: 'MissingTotal' },
+    {
+      name: 'missing total',
+      response: { Success: true, Data: { Items: [seat(1)], PageNo: 1, PageSize: 100 } },
+      code: 'MissingTotal',
+    },
     { name: 'invalid total', response: page([seat(1)], -1), code: 'InconsistentTotal' },
     { name: 'wrong page', response: page([seat(1)], 1, 2), code: 'InvalidPagination' },
     { name: 'duplicate identity', response: page([seat(1), seat(1)], 2), code: 'DuplicateSeat' },
@@ -324,7 +333,7 @@ describe('Status seat detail collection', () => {
     },
     {
       name: 'alternate Credits marker',
-      rights: [{ EquityCode: 'CREDITS', TotalValue: '100', SurplusValue: '50' }],
+      rights: [{ EquityCode: 'CREDITS', CycleTotalValue: '100', CycleSurplusValue: '50' }],
       total: '100',
       remaining: '50',
     },
@@ -370,7 +379,9 @@ describe('Status seat detail collection', () => {
     },
     {
       name: 'no mixed cycle and lifetime values',
-      rights: [{ CycleTotalValue: '100', TotalValue: '999', SurplusValue: '888' }],
+      rights: [
+        { EquityType: 'CREDITS', CycleTotalValue: '100', TotalValue: '999', SurplusValue: '888' },
+      ],
       total: '100',
       remaining: null,
     },
@@ -399,14 +410,18 @@ describe('Status seat detail collection', () => {
     },
     {
       name: 'invalid balance',
-      rights: [{ TotalValue: '100', SurplusValue: '101' }],
+      rights: [{ EquityType: 'CREDITS', CycleTotalValue: '100', CycleSurplusValue: '101' }],
       total: '100',
       remaining: null,
     },
     {
       name: 'exact decimal',
       rights: [
-        { TotalValue: '9007199254740993.123456789', SurplusValue: '9007199254740992.123456789' },
+        {
+          EquityType: 'CREDITS',
+          CycleTotalValue: '9007199254740993.123456789',
+          CycleSurplusValue: '9007199254740992.123456789',
+        },
       ],
       total: '9007199254740993.123456789',
       remaining: '9007199254740992.123456789',
@@ -505,7 +520,7 @@ describe('Status seat detail collection', () => {
   it('bounds collection at ten pages and retains unknown status records', async () => {
     const api = makeApiClient();
     api.callFlatApi.mockImplementation(async ({ params }: FlatCall) => {
-      const current = Number(params?.pageNo);
+      const current = Number(params?.PageNo);
       return page(
         Array.from({ length: 100 }, (_, n) =>
           seat((current - 1) * 100 + n, { Status: 'UNCONFIRMED' }),
@@ -549,13 +564,15 @@ describe('Status seat detail collection', () => {
     const api = makeApiClient();
     const original = api.callFlatApi.getMockImplementation()!;
     api.callFlatApi.mockImplementation(async (options) =>
-      options.action === 'GetSubscriptionDetail' ? page([seat(1)]) : original(options),
+      options.action === 'GetSubscriptionSeatDetails' ? page([seat(1)]) : original(options),
     );
     const service = new SubscriptionTokenPlanService(api.client);
     const personal = await service.getTokenPlanStatus({ edition: 'individual' });
     expect(personal.team).toBeUndefined();
     expect(
-      api.callFlatApi.mock.calls.filter(([request]) => request.action === 'GetSubscriptionDetail'),
+      api.callFlatApi.mock.calls.filter(
+        ([request]) => request.action === 'GetSubscriptionSeatDetails',
+      ),
     ).toHaveLength(0);
     const team = await service.getTokenPlanStatus({ edition: 'team' });
     expect(team.team?.status).toBe('active');
@@ -576,7 +593,9 @@ describe('Status seat detail collection', () => {
 
   it('resolves assignment only from a fully matched uniform group without mutating inputs', async () => {
     const api = makeApiClient();
-    api.callFlatApi.mockResolvedValue(page([seat(1, { MemberId: undefined })]));
+    api.callFlatApi.mockResolvedValue(
+      page([seat(1, { MemberId: undefined, AssignedStatus: undefined })]),
+    );
     const details = await fetchTokenPlanSeatDetails(api.client);
     const team = (
       await new SubscriptionTokenPlanService(makeApiClient().client).getTokenPlanStatus({

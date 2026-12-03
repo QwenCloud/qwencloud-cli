@@ -2,6 +2,8 @@
  * Gateway adapter — stateless helpers that build and parse envelope-protocol payloads.
  */
 import { site } from '../../site.js';
+import { API_GATEWAY_CONSOLE_SITES } from '../../types/api-routes.js';
+import { GatewayShapeError } from '../request-adapter.js';
 
 // ────────────────────────────────────────────────────────────────────
 // Public types
@@ -12,6 +14,7 @@ export interface BuildEnvelopePayloadInput {
   data: Record<string, unknown>;
   cornerstoneParam?: Record<string, unknown>;
   switchAgent?: number;
+  region?: string;
 }
 
 export interface EnvelopePayload {
@@ -57,9 +60,13 @@ function defaultCornerstoneParam(_api: string): Record<string, unknown> {
 
 /** Build the structured envelope-protocol payload (returns a fresh object). */
 export function buildEnvelopePayload(input: BuildEnvelopePayloadInput): EnvelopePayload {
+  if (input.region !== undefined && !Object.hasOwn(API_GATEWAY_CONSOLE_SITES, input.region)) {
+    throw new GatewayShapeError('Unsupported envelope region');
+  }
   const base = input.cornerstoneParam
     ? { ...input.cornerstoneParam }
     : defaultCornerstoneParam(input.api);
+  if (input.region !== undefined) base.consoleSite = API_GATEWAY_CONSOLE_SITES[input.region];
   const corner =
     typeof input.switchAgent === 'number' && Number.isFinite(input.switchAgent)
       ? { ...base, switchAgent: input.switchAgent }

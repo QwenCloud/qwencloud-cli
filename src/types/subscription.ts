@@ -38,7 +38,7 @@ export interface SubscriptionRecentOrder {
   orderId: string;
   orderType: string;
   orderTime: string;
-  amount: string;
+  amount: string | null;
   status: string;
 }
 
@@ -114,24 +114,63 @@ export type OrderType = 'purchase' | 'renew' | 'refund' | 'upgrade' | 'unknown' 
 export interface OrderDetailLine {
   name: string;
   quantity: number;
-  amount: string;
+  amount: string | null;
 }
 
 export interface OrderDetail {
   orderId: string;
   orderType: string;
   orderTime: string;
-  amount: string;
+  amount: string | null;
   status: string;
   items: OrderDetailLine[];
   invoiceUrl: string | null;
+  instanceIds?: string[] | null;
+  seatEntries?: OrderSeatEntry[] | null;
+  listPrice?: string | null;
+  discountAmount?: string | null;
+  discountAmountCurrency?: string | null;
+  couponAmount?: string | null;
+  couponAmountCurrency?: string | null;
+  pretaxPayableAmount?: string | null;
+  taxAmount?: string | null;
+  payableAmount?: string | null;
+  listPriceCurrency?: string | null;
+  paymentCurrency?: string | null;
+  priceHidden?: boolean;
 }
 
-export interface SubscriptionOrder {
+export interface OrderSeatEntry {
+  seatType: string;
+  seatName: string | null;
+  quantity: number | null;
+  instanceIds: string[] | null;
+}
+
+export interface OrderCommercialFields {
+  subscriptionName?: string | null;
+  planOrSeatName?: string | null;
+  transactionType?: string | null;
+  billingTerm?: 'monthly' | 'quarterly' | 'yearly' | null;
+  createdAt?: string | null;
+  paidAt?: string | null;
+  paymentStatus?: string | null;
+  listPrice?: string | null;
+  discountAmount?: string | null;
+  couponAmount?: string | null;
+  pretaxPayableAmount?: string | null;
+  taxAmount?: string | null;
+  payableAmount?: string | null;
+  listPriceCurrency?: string | null;
+  paymentCurrency?: string | null;
+  priceHidden?: boolean;
+}
+
+export interface SubscriptionOrder extends OrderCommercialFields {
   orderId: string;
   orderType: string;
   orderTime: string;
-  amount: string;
+  amount: string | null;
   currency?: string;
   status: string;
   detail?: OrderDetail | null;
@@ -153,11 +192,15 @@ export interface SubscriptionOrdersPagination {
   page: number;
   pageSize: number;
   total: number;
+  totalCount?: number;
+  hasMore?: boolean;
 }
 
 export interface SubscriptionOrders {
   orders: SubscriptionOrder[];
+  note?: string;
   pagination: SubscriptionOrdersPagination;
+  diagnostics?: SubscriptionDiagnostic[];
 }
 
 export type SubscriptionOrdersResult = SubscriptionOrders;
@@ -171,4 +214,7 @@ export interface ListOrdersOptions {
   pageSize: number;
   expandDetail?: boolean;
   commodityCodeList?: string;
+  orderId?: string;
+  paymentStatus?: 'paid' | 'unpaid' | 'canceled';
+  detail?: boolean;
 }

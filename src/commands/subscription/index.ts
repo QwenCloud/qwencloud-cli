@@ -2,7 +2,7 @@ import type { Command } from 'commander';
 import { registerSubscriptionStatusCommand } from './status.js';
 import { registerSubscriptionOrdersCommand } from './orders.js';
 import { registerSubscriptionTokenPlanCommands } from './tokenplan/index.js';
-import { addExamples } from '../../utils/commander-helpers.js';
+import { addExamples, setAllowedValuesHelp } from '../../utils/commander-helpers.js';
 import { formatCmd } from '../../utils/runtime-mode.js';
 import type { ClientFactory } from '../../api/client.js';
 
@@ -14,20 +14,22 @@ export function registerSubscriptionCommands(program: Command, getClient: Client
   registerSubscriptionStatusCommand(subscription, getClient);
   registerSubscriptionOrdersCommand(subscription, getClient);
   registerSubscriptionTokenPlanCommands(subscription, getClient);
+  setAllowedValuesHelp(subscription, {
+    'subscription orders': {
+      '--type': ['purchase', 'renew', 'upgrade', 'refund'],
+      '--payment-status': ['paid', 'unpaid', 'canceled'],
+    },
+    'subscription tokenplan addons list': {
+      '--edition': ['individual', 'team'],
+      '--status': ['active', 'expired', 'refunded', 'all'],
+    },
+  });
 
   const status = subscription.commands.find((c) => c.name() === 'status');
   if (status) {
     addExamples(status, [
       formatCmd('subscription status'),
       formatCmd('subscription status --plan token'),
-    ]);
-  }
-
-  const orders = subscription.commands.find((c) => c.name() === 'orders');
-  if (orders) {
-    addExamples(orders, [
-      formatCmd('subscription orders'),
-      formatCmd('subscription orders --type purchase --page 1 --page-size 10'),
     ]);
   }
 

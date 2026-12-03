@@ -16,9 +16,7 @@ import { render } from 'ink-testing-library';
 import stripAnsi from 'strip-ansi';
 
 // ── Mock ink: capture useInput callback + provide stub useApp ───────────
-let capturedInputHandler:
-  | ((input: string, key: Record<string, boolean>) => void)
-  | null = null;
+let capturedInputHandler: ((input: string, key: Record<string, boolean>) => void) | null = null;
 const exitMock = vi.fn();
 
 vi.mock('ink', async () => {
@@ -51,9 +49,7 @@ function pressKey(input: string, key: Partial<Record<string, boolean>> = {}): vo
 
 describe('<RatingSelector /> rendering', () => {
   it('renders all 5 rating options', () => {
-    const { lastFrame, unmount } = render(
-      <RatingSelector onSelect={vi.fn()} onCancel={vi.fn()} />,
-    );
+    const { lastFrame, unmount } = render(<RatingSelector onSelect={vi.fn()} onCancel={vi.fn()} />);
     const out = stripAnsi(lastFrame() ?? '');
     expect(out).toContain('Very unsatisfied');
     expect(out).toContain('Unsatisfied');
@@ -64,9 +60,7 @@ describe('<RatingSelector /> rendering', () => {
   });
 
   it('renders star visuals', () => {
-    const { lastFrame, unmount } = render(
-      <RatingSelector onSelect={vi.fn()} onCancel={vi.fn()} />,
-    );
+    const { lastFrame, unmount } = render(<RatingSelector onSelect={vi.fn()} onCancel={vi.fn()} />);
     const out = stripAnsi(lastFrame() ?? '');
     expect(out).toContain('★★★★★');
     expect(out).toContain('★☆☆☆☆');
@@ -74,9 +68,7 @@ describe('<RatingSelector /> rendering', () => {
   });
 
   it('highlights the default selection (index 4 = 5 stars)', () => {
-    const { lastFrame, unmount } = render(
-      <RatingSelector onSelect={vi.fn()} onCancel={vi.fn()} />,
-    );
+    const { lastFrame, unmount } = render(<RatingSelector onSelect={vi.fn()} onCancel={vi.fn()} />);
     const out = stripAnsi(lastFrame() ?? '');
     const lines = out.split('\n');
     const highlightedLine = lines.find((l) => l.includes('●'));
@@ -85,18 +77,14 @@ describe('<RatingSelector /> rendering', () => {
   });
 
   it('renders section title', () => {
-    const { lastFrame, unmount } = render(
-      <RatingSelector onSelect={vi.fn()} onCancel={vi.fn()} />,
-    );
+    const { lastFrame, unmount } = render(<RatingSelector onSelect={vi.fn()} onCancel={vi.fn()} />);
     const out = stripAnsi(lastFrame() ?? '');
     expect(out).toContain('Rate this support experience');
     unmount();
   });
 
   it('renders footer with navigation hints', () => {
-    const { lastFrame, unmount } = render(
-      <RatingSelector onSelect={vi.fn()} onCancel={vi.fn()} />,
-    );
+    const { lastFrame, unmount } = render(<RatingSelector onSelect={vi.fn()} onCancel={vi.fn()} />);
     const out = stripAnsi(lastFrame() ?? '');
     expect(out).toContain('Navigate');
     expect(out).toContain('Select');
@@ -201,9 +189,7 @@ describe('<RatingSelector /> navigation', () => {
   });
 
   it('down arrow at index 4 stays at 4 (boundary)', () => {
-    const { lastFrame, unmount } = render(
-      <RatingSelector onSelect={vi.fn()} onCancel={vi.fn()} />,
-    );
+    const { lastFrame, unmount } = render(<RatingSelector onSelect={vi.fn()} onCancel={vi.fn()} />);
     pressKey('', { downArrow: true });
     const out = stripAnsi(lastFrame() ?? '');
     const lines = out.split('\n');
@@ -217,9 +203,7 @@ describe('<RatingSelector /> navigation', () => {
 describe('<RatingSelector /> selection', () => {
   it('Enter selects the highlighted rating (5 stars default)', () => {
     const onSelect = vi.fn();
-    const { unmount } = render(
-      <RatingSelector onSelect={onSelect} onCancel={vi.fn()} />,
-    );
+    const { unmount } = render(<RatingSelector onSelect={onSelect} onCancel={vi.fn()} />);
     pressKey('', { return: true });
     expect(onSelect).toHaveBeenCalledWith(5);
     expect(exitMock).toHaveBeenCalled();
@@ -274,9 +258,7 @@ describe('<RatingSelector /> selection', () => {
 describe('<RatingSelector /> cancellation', () => {
   it('Esc triggers onCancel', () => {
     const onCancel = vi.fn();
-    const { unmount } = render(
-      <RatingSelector onSelect={vi.fn()} onCancel={onCancel} />,
-    );
+    const { unmount } = render(<RatingSelector onSelect={vi.fn()} onCancel={onCancel} />);
     pressKey('', { escape: true });
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(exitMock).toHaveBeenCalled();
@@ -285,9 +267,7 @@ describe('<RatingSelector /> cancellation', () => {
 
   it('Ctrl+C triggers onCancel', () => {
     const onCancel = vi.fn();
-    const { unmount } = render(
-      <RatingSelector onSelect={vi.fn()} onCancel={onCancel} />,
-    );
+    const { unmount } = render(<RatingSelector onSelect={vi.fn()} onCancel={onCancel} />);
     pressKey('c', { ctrl: true });
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(exitMock).toHaveBeenCalled();
@@ -296,9 +276,7 @@ describe('<RatingSelector /> cancellation', () => {
 
   it('Cancel does not trigger onSelect', () => {
     const onSelect = vi.fn();
-    const { unmount } = render(
-      <RatingSelector onSelect={onSelect} onCancel={vi.fn()} />,
-    );
+    const { unmount } = render(<RatingSelector onSelect={onSelect} onCancel={vi.fn()} />);
     pressKey('', { escape: true });
     expect(onSelect).not.toHaveBeenCalled();
     unmount();

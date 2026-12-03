@@ -23,6 +23,18 @@ afterEach(() => {
 });
 
 describe('Section', () => {
+  it('keeps an opted-in footer complete within a narrow width', () => {
+    Object.defineProperty(process.stdout, 'columns', { value: 32, configurable: true });
+    const summary = 'Page 2/3 | Page size 20 | Showing 7 of 47 | Has more: yes';
+    const out = frame(
+      <Section title="List" footer={summary} maxWidth={32} wrapFooter>
+        <Text>content</Text>
+      </Section>,
+    );
+    expect(out.replace(/\s+/g, '')).toContain(summary.replace(/\s+/g, ''));
+    expect(out.split('\n').every((line) => line.length <= 32)).toBe(true);
+  });
+
   it('renders the title in the top bar', () => {
     const out = frame(
       <Section title="Free Tier Quota">

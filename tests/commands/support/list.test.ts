@@ -370,7 +370,11 @@ describe('support list — error routing', () => {
 
 describe('support list — table format rendering', () => {
   it('calls renderInteractive when format=table and stdout is TTY', async () => {
-    Object.defineProperty(process.stdout, 'isTTY', { value: true, writable: true, configurable: true });
+    Object.defineProperty(process.stdout, 'isTTY', {
+      value: true,
+      writable: true,
+      configurable: true,
+    });
     holder.client = makeMockApiClient({
       supportService: {
         listTickets: async () => SAMPLE_TICKETS,
@@ -399,7 +403,11 @@ describe('support list — table format rendering', () => {
   });
 
   it('does not call renderInteractive when ticket list is empty', async () => {
-    Object.defineProperty(process.stdout, 'isTTY', { value: true, writable: true, configurable: true });
+    Object.defineProperty(process.stdout, 'isTTY', {
+      value: true,
+      writable: true,
+      configurable: true,
+    });
     holder.client = makeMockApiClient({
       supportService: {
         listTickets: async () => ({

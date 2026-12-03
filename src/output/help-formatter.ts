@@ -6,9 +6,11 @@ import {
   getCommandHelpGroup,
   getCommandHelpOrder,
   getLongDescription,
+  usesCompactHelp,
 } from '../utils/commander-helpers.js';
 import { isReplMode } from '../utils/runtime-mode.js';
 import { theme } from '../ui/theme.js';
+import { formatHelpEntry, formatHelpParagraph, resolveHelpWidth } from '../ui/help.js';
 
 // ---------------------------------------------------------------------------
 // Custom help formatter for CLI help output
@@ -59,6 +61,8 @@ function pushCommandRow(lines: string[], indent: string, cmd: Command, maxLen: n
 export function formatHelp(cmd: Command): string {
   const lines: string[] = [];
   const indent = '  ';
+  const compact = usesCompactHelp(cmd);
+  const helpWidth = resolveHelpWidth(cmd.createHelp());
 
   // --- Usage line ---
   // In REPL mode, strip the root program name ('qwencloud') so help reads
@@ -107,7 +111,7 @@ export function formatHelp(cmd: Command): string {
   // --- Description ---
   const desc = getLongDescription(cmd);
   if (desc) {
-    lines.push(`${indent}${desc}`);
+    lines.push(...(compact ? formatHelpParagraph(desc, indent, helpWidth) : [`${indent}${desc}`]));
     lines.push('');
   }
 
@@ -119,7 +123,19 @@ export function formatHelp(cmd: Command): string {
     lines.push(`${indent}${styleSectionTitle('Arguments:')}`);
     const maxArgLen = Math.max(...describedArgs.map((a) => a.name().length));
     for (const a of describedArgs) {
-      lines.push(`${indent}  ${padCmd(a.name(), maxArgLen + 4)}${a.description}`);
+      lines.push(
+        ...(compact
+          ? formatHelpEntry(
+              a.name(),
+              maxArgLen,
+              a.description,
+              `${indent}  `,
+              helpWidth,
+              undefined,
+              true,
+            )
+          : [`${indent}  ${padCmd(a.name(), maxArgLen + 4)}${a.description}`]),
+      );
     }
     lines.push('');
   }
@@ -180,7 +196,11 @@ export function formatHelp(cmd: Command): string {
   }
   const maxOptLen = Math.max(...flagEntries.map((f) => f.flags.length));
   for (const f of flagEntries) {
-    lines.push(`${indent}  ${padCmd(f.flags, maxOptLen + 4)}${f.desc}`);
+    lines.push(
+      ...(compact
+        ? formatHelpEntry(f.flags, maxOptLen, f.desc, `${indent}  `, helpWidth, undefined, true)
+        : [`${indent}  ${padCmd(f.flags, maxOptLen + 4)}${f.desc}`]),
+    );
   }
   lines.push('');
 

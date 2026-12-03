@@ -16,9 +16,7 @@ function makeLLM(overrides: Partial<Model> = {}): Model {
     can_try: true,
     free_tier: { mode: null, quota: null },
     pricing: {
-      tiers: [
-        { label: 'tier-1', input: 0.5, output: 1.5, unit: 'USD/1M tokens' },
-      ],
+      tiers: [{ label: 'tier-1', input: 0.5, output: 1.5, unit: 'USD/1M tokens' }],
     } as any,
     ...overrides,
   } as Model;
@@ -226,11 +224,7 @@ describe('buildModelRows', () => {
   });
 
   it('handles multiple models in one call', () => {
-    const models = [
-      makeLLM({ id: 'a' }),
-      makeLLM({ id: 'b' }),
-      makeLLM({ id: 'c' }),
-    ];
+    const models = [makeLLM({ id: 'a' }), makeLLM({ id: 'b' }), makeLLM({ id: 'c' })];
     const rows = buildModelRows(models, [null, null, null]);
     expect(rows).toHaveLength(3);
     expect(rows.map((r) => r.id)).toEqual(['a', 'b', 'c']);

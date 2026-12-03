@@ -54,7 +54,7 @@ function applyCustomHelp(cmd: Command, force = false): void {
 // subcommand so a missing `<id>` arg under `models info`, an unknown subcommand
 // under `usage`, etc. all surface through bin/qwencloud.ts as structured JSON
 // when --format json is in effect.
-function applyExitOverride(cmd: Command): void {
+export function applyExitOverride(cmd: Command): void {
   const tokenPlanOptions =
     cmd.parent?.name() === 'tokenplan' &&
     cmd.parent.parent?.name() === 'subscription' &&
@@ -63,12 +63,29 @@ function applyExitOverride(cmd: Command): void {
           (option) => option.long === '--edition' || option.long === '--billing-cycle',
         )
       : [];
-  if (tokenPlanOptions.length > 0) {
+  const parentPath = [cmd.parent?.parent?.name(), cmd.parent?.name(), cmd.name()].join(' ');
+  const newFlags =
+    cmd.parent?.name() === 'billing' &&
+    ['overview', 'total-due', 'payg-breakdown'].includes(cmd.name())
+      ? cmd.options
+      : parentPath === 'subscription tokenplan seats'
+        ? cmd.options.filter((option) =>
+            ['--seat-type', '--assignment', '--member-id'].includes(option.long ?? ''),
+          )
+        : parentPath === 'tokenplan addons list'
+          ? cmd.options
+          : cmd.parent?.name() === 'subscription' && cmd.name() === 'orders'
+            ? cmd.options.filter((option) =>
+                ['--order-id', '--payment-status'].includes(option.long ?? ''),
+              )
+            : [];
+  const strictOptions = [...tokenPlanOptions, ...newFlags];
+  if (strictOptions.length > 0) {
     cmd.exitOverride((error) => {
       // Commander identifies a missing option only through its flags in the message.
       if (
         error.code === 'commander.optionMissingArgument' &&
-        tokenPlanOptions.some((option) => error.message.includes(`'${option.flags}'`))
+        strictOptions.some((option) => error.message.includes(`'${option.flags}'`))
       ) {
         error.exitCode = EXIT_CODES.INVALID_ARGUMENT;
       }
@@ -141,8 +158,6 @@ function applyTopLevelHelpMetadata(program: Command): void {
 // ---------------------------------------------------------------------------
 // Command registration
 // ---------------------------------------------------------------------------
-
-// Auth commands are now imported from src/commands/auth/index.ts
 
 function registerModelsCommands(program: Command, getClient: ClientFactory): void {
   // Delegate to real implementation

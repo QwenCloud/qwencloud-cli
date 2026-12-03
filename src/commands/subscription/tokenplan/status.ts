@@ -1,6 +1,12 @@
 import type { Command } from 'commander';
+import { commercialNoteLines } from '../../../ui/commercialOutput.js';
+import { BILLING_UTC_TIME_NOTE } from '../../../utils/date.js';
 import type { ClientFactory } from '../../../api/client.js';
-import { resolveFormatFromCommand, outputJSON, formatTextTable } from '../../../output/format.js';
+import {
+  resolveFormatFromCommand,
+  outputJSON,
+  formatResponsiveTextTable,
+} from '../../../output/format.js';
 import { getEffectiveConfig } from '../../../config/manager.js';
 import { withSpinner } from '../../../ui/spinner.js';
 import {
@@ -141,7 +147,7 @@ function renderTextTokenPlanStatus(vm: TokenPlanStatusViewModel): void {
       console.log(`\n    ${table.title}`);
       console.log(
         table.rows.length
-          ? formatTextTable(table.headers, table.rows, 4)
+          ? formatResponsiveTextTable(table.headers, table.rows, process.stdout.columns || 120, 4)
           : `    ${table.emptyMessage}`,
       );
       if (table.note)
@@ -160,7 +166,7 @@ function renderTextTokenPlanStatus(vm: TokenPlanStatusViewModel): void {
     console.log(`  ${'Renewable:'.padEnd(14)}${vm.header.renewable}`);
     if (vm.seatLines?.length)
       console.log(
-        `\n${formatTextTable(
+        `\n${formatResponsiveTextTable(
           ['Seat Type', 'Seats', 'Total Credits', 'Remaining Credits', 'Reset At'],
           vm.seatLines.map((row) => [
             row.specType,
@@ -169,6 +175,7 @@ function renderTextTokenPlanStatus(vm: TokenPlanStatusViewModel): void {
             row.surplusValue,
             row.nextCycleFlushTime,
           ]),
+          process.stdout.columns || 120,
           2,
         )}`,
       );
@@ -176,4 +183,7 @@ function renderTextTokenPlanStatus(vm: TokenPlanStatusViewModel): void {
   if (vm.warnings?.length)
     console.log(`\n${vm.warnings.map((warning) => `  ${warning}`).join('\n')}`);
   if (vm.footnote) console.log(`\n  ${vm.footnote}`);
+  console.log(
+    '\n' + commercialNoteLines([BILLING_UTC_TIME_NOTE], process.stdout.columns || 120).join('\n'),
+  );
 }

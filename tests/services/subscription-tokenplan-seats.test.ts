@@ -96,6 +96,11 @@ interface RawEquity {
 }
 
 interface RawSeat {
+  SeatId?: string;
+  AssignedStatus?: string;
+  AccountId?: string;
+  AccountName?: string;
+  ProductCode?: string;
   InstanceCode?: string;
   SpecType?: string;
   Status?: string;
@@ -110,6 +115,11 @@ interface RawSeat {
 function makeRawSeat(overrides: Partial<RawSeat> = {}): RawSeat {
   return {
     InstanceCode: 'subs-03a5xxxx9x2g',
+    SeatId: overrides.InstanceCode ?? 'mock-seat-identifier',
+    AssignedStatus: 'ASSIGNED',
+    AccountId: 'acc_12345678abcdefgh9012',
+    AccountName: 'Mock member',
+    ProductCode: 'sfm_tokenplanteams_dp_intl',
     SpecType: 'pro',
     Status: 'NORMAL',
     MemberId: 'acc_12345678abcdefgh9012',
@@ -136,11 +146,11 @@ function makeRawSeat(overrides: Partial<RawSeat> = {}): RawSeat {
   };
 }
 
-function makeRawResponse(
-  seats: RawSeat[],
-  total: number = seats.length,
-): { Data: { SubscriptionList: RawSeat[]; TotalCount: number } } {
-  return { Data: { SubscriptionList: seats, TotalCount: total } };
+function makeRawResponse(seats: RawSeat[], total: number = seats.length): Record<string, unknown> {
+  return {
+    Success: true,
+    Data: { Items: seats, SubscriptionList: seats, Total: total, TotalCount: total },
+  };
 }
 
 // ────────────────────────────────────────────────────────────────────
@@ -158,7 +168,29 @@ describe('SubscriptionTokenPlanService.listTokenPlanSeats — orchestration', ()
     apiClient.callFlatApi = vi.fn(async () => makeRawResponse([makeRawSeat()], 1));
     const mod = await import('../../src/services/subscription-tokenplan-service.js');
     const ServiceClass = mod.SubscriptionTokenPlanService;
-    service = new ServiceClass(apiClient as unknown as ApiClient) as unknown as typeof service;
+    const dependency = {
+      callFlatApi: async (request: { action: string; params?: Record<string, unknown> }) => {
+        if (request.action === 'UacGetAccountDetail')
+          return { Success: true, Data: { OrgMemberships: [] } };
+        const response = await apiClient.callFlatApi(request);
+        if (
+          request.action === 'GetSubscriptionSeatDetails' &&
+          response &&
+          typeof response === 'object'
+        ) {
+          const root = response as Record<string, unknown>;
+          const data = root.Data;
+          if (data && typeof data === 'object' && !Array.isArray(data)) {
+            return {
+              ...root,
+              Data: { ...data, PageNo: request.params?.PageNo, PageSize: request.params?.PageSize },
+            };
+          }
+        }
+        return response;
+      },
+    };
+    service = new ServiceClass(dependency as unknown as ApiClient) as unknown as typeof service;
   });
 
   // ──────── Happy path ────────
@@ -170,18 +202,18 @@ describe('SubscriptionTokenPlanService.listTokenPlanSeats — orchestration', ()
           makeRawSeat({ InstanceCode: 'subs-A', SpecType: 'pro' }),
           makeRawSeat({ InstanceCode: 'subs-B', SpecType: 'standard' }),
         ],
-        12,
+        2,
       ),
     );
     const result = await service.listTokenPlanSeats();
     expect(result.items).toHaveLength(2);
-    expect(result.page.total).toBe(12);
+    expect(result.page.total).toBe(2);
     expect(result.diagnostics).toEqual([]);
     expect(result.items[0].instanceCode).toBe('subs-A');
     expect(result.items[1].instanceCode).toBe('subs-B');
   });
 
-  it('strips the BSS Data envelope (C23-1) before mapping', async () => {
+  it('strips the declared Data envelope before mapping', async () => {
     // If the service forgets to read response.Data, items would be empty.
     apiClient.callFlatApi = vi.fn(async () =>
       makeRawResponse([makeRawSeat({ InstanceCode: 'subs-only' })], 1),
@@ -222,8 +254,8 @@ describe('SubscriptionTokenPlanService.listTokenPlanSeats — orchestration', ()
     const call = apiClient.callFlatApi.mock.calls[0]?.[0] as {
       params?: Record<string, unknown>;
     };
-    expect(call.params?.pageNo).toBe(1);
-    expect(call.params?.pageSize).toBe(20);
+    expect(call.params?.PageNo).toBe(1);
+    expect(call.params?.PageSize).toBe(20);
     const result = await service.listTokenPlanSeats();
     expect(result.page.current).toBe(1);
     expect(result.page.size).toBe(20);
@@ -234,7 +266,7 @@ describe('SubscriptionTokenPlanService.listTokenPlanSeats — orchestration', ()
     const call = apiClient.callFlatApi.mock.calls[0]?.[0] as {
       params?: Record<string, unknown>;
     };
-    const sentPageNo = call.params?.pageNo as number;
+    const sentPageNo = call.params?.PageNo as number;
     expect(sentPageNo).toBeGreaterThanOrEqual(1);
   });
 
@@ -243,24 +275,25 @@ describe('SubscriptionTokenPlanService.listTokenPlanSeats — orchestration', ()
     const call = apiClient.callFlatApi.mock.calls[0]?.[0] as {
       params?: Record<string, unknown>;
     };
-    expect(call.params?.pageSize).toBeLessThanOrEqual(100);
+    expect(call.params?.PageSize).toBe(100);
   });
 
   it('passes page and pageSize through unchanged when within valid range', async () => {
+    apiClient.callFlatApi = vi.fn(async () => makeRawResponse([makeRawSeat()], 101));
     await service.listTokenPlanSeats({ page: 3, pageSize: 50 });
     const call = apiClient.callFlatApi.mock.calls[0]?.[0] as {
       params?: Record<string, unknown>;
     };
-    expect(call.params?.pageNo).toBe(3);
-    expect(call.params?.pageSize).toBe(50);
+    expect(call.params?.PageNo).toBe(3);
+    expect(call.params?.PageSize).toBe(50);
   });
 
   it('echoes the resolved page/size into the result.page object', async () => {
-    apiClient.callFlatApi = vi.fn(async () => makeRawResponse([makeRawSeat()], 12));
+    apiClient.callFlatApi = vi.fn(async () => makeRawResponse([makeRawSeat()], 31));
     const result = await service.listTokenPlanSeats({ page: 2, pageSize: 30 });
     expect(result.page.current).toBe(2);
     expect(result.page.size).toBe(30);
-    expect(result.page.total).toBe(12);
+    expect(result.page.total).toBe(31);
   });
 
   // ──────── Filter parameter ────────
@@ -270,7 +303,7 @@ describe('SubscriptionTokenPlanService.listTokenPlanSeats — orchestration', ()
     const call = apiClient.callFlatApi.mock.calls[0]?.[0] as {
       params?: Record<string, unknown>;
     };
-    expect(call.params?.specType).toBe('pro');
+    expect(call.params?.SeatType).toBe('pro');
   });
 
   it('omits specType (or sends null) when filter is unset', async () => {
@@ -278,8 +311,7 @@ describe('SubscriptionTokenPlanService.listTokenPlanSeats — orchestration', ()
     const call = apiClient.callFlatApi.mock.calls[0]?.[0] as {
       params?: Record<string, unknown>;
     };
-    const v = call.params?.specType;
-    expect(v === undefined || v === null || v === '').toBe(true);
+    expect(call.params).not.toHaveProperty('SeatType');
   });
 
   it('reflects the filter value into result.filter.specType', async () => {
@@ -298,20 +330,16 @@ describe('SubscriptionTokenPlanService.listTokenPlanSeats — orchestration', ()
   // ──────── Empty response ────────
 
   it('returns empty items + total=0 when API yields no SubscriptionList', async () => {
-    apiClient.callFlatApi = vi.fn(async () => ({
-      Data: { SubscriptionList: [], TotalCount: 0 },
-    }));
+    apiClient.callFlatApi = vi.fn(async () => makeRawResponse([], 0));
     const result = await service.listTokenPlanSeats();
     expect(result.items).toEqual([]);
     expect(result.page.total).toBe(0);
     expect(result.diagnostics).toEqual([]);
   });
 
-  it('treats missing SubscriptionList as empty (defensive)', async () => {
-    apiClient.callFlatApi = vi.fn(async () => ({ Data: { TotalCount: 0 } }));
-    const result = await service.listTokenPlanSeats();
-    expect(result.items).toEqual([]);
-    expect(result.page.total).toBe(0);
+  it('rejects a successful-looking response missing its required Items array', async () => {
+    apiClient.callFlatApi = vi.fn(async () => ({ Success: true, Data: { Total: 0 } }));
+    await expect(service.listTokenPlanSeats()).rejects.toMatchObject({ exitCode: 1 });
   });
 
   // ──────── Config double-JSON parse ────────
@@ -327,14 +355,13 @@ describe('SubscriptionTokenPlanService.listTokenPlanSeats — orchestration', ()
     });
   });
 
-  it('returns config=null + diagnostic when Config is empty string', async () => {
+  it('keeps an absent optional Config unknown without a diagnostic', async () => {
     apiClient.callFlatApi = vi.fn(async () =>
       makeRawResponse([makeRawSeat({ InstanceCode: 'subs-empty', Config: '' })], 1),
     );
     const result = await service.listTokenPlanSeats();
     expect(result.items[0].config).toBeNull();
-    expect(result.diagnostics.length).toBeGreaterThanOrEqual(1);
-    expect(result.diagnostics.some((d) => /subs-empty/.test(d.errorMessage))).toBe(true);
+    expect(result.diagnostics).toEqual([]);
   });
 
   it('returns config=null + diagnostic when outer Config is non-JSON garbage', async () => {
@@ -377,7 +404,7 @@ describe('SubscriptionTokenPlanService.listTokenPlanSeats — orchestration', ()
 
   // ──────── EquityList handling ────────
 
-  it('maps the Credits equity to cycle when present', async () => {
+  it('maps the unique declared Credits equity to cycle when present', async () => {
     const result = await service.listTokenPlanSeats();
     expect(result.items[0].cycle).toEqual({
       startTime: '2026-06-14T00:00:00+08:00',
@@ -445,23 +472,64 @@ describe('SubscriptionTokenPlanService.listTokenPlanSeats — orchestration', ()
       expect(result.items[0].cycle).toBeNull();
       expect(result.diagnostics).toEqual([
         {
-          api: 'GetSubscriptionDetail',
-          errorCode: 'CreditsEquityMissing',
-          errorMessage: 'Credits equity missing for instance subs-other-equity',
+          api: 'GetSubscriptionSeatDetails',
+          errorCode: 'EquityListEmpty',
+          errorMessage: 'Seat Credits entitlement is unavailable. Instance: "subs-other-equity".',
+        },
+        {
+          api: 'GetSubscriptionSeatDetails',
+          errorCode: 'IncompleteCredits',
+          errorMessage: 'Seat Credits amounts could not be verified.',
         },
       ]);
     },
   );
 
+  const incompleteCredits = {
+    api: 'GetSubscriptionSeatDetails',
+    errorCode: 'IncompleteCredits',
+    errorMessage: 'Seat Credits amounts could not be verified.',
+  };
+
   it.each([
-    { total: '1000', surplus: '100', expectedTotal: '1000', expectedSurplus: '100' },
-    { total: '1000', surplus: undefined, expectedTotal: '1000', expectedSurplus: '0' },
-    { total: undefined, surplus: '100', expectedTotal: '0', expectedSurplus: '100' },
-    { total: undefined, surplus: undefined, expectedTotal: '0', expectedSurplus: '0' },
-    { total: '0', surplus: '0', expectedTotal: '0', expectedSurplus: '0' },
+    {
+      total: '1000',
+      surplus: '100',
+      expectedTotal: '1000',
+      expectedSurplus: '100',
+      expectedDiagnostics: [],
+    },
+    {
+      total: '1000',
+      surplus: undefined,
+      expectedTotal: '1000',
+      expectedSurplus: null,
+      expectedDiagnostics: [incompleteCredits],
+    },
+    {
+      total: undefined,
+      surplus: '100',
+      expectedTotal: null,
+      expectedSurplus: '100',
+      expectedDiagnostics: [incompleteCredits],
+    },
+    {
+      total: undefined,
+      surplus: undefined,
+      expectedTotal: null,
+      expectedSurplus: null,
+      expectedDiagnostics: [incompleteCredits],
+    },
+    {
+      total: '0',
+      surplus: '0',
+      expectedTotal: '0',
+      expectedSurplus: '0',
+      expectedDiagnostics: [],
+    },
   ])(
     'uses only cycle amounts when total=$total and surplus=$surplus',
-    async ({ total, surplus, expectedTotal, expectedSurplus }) => {
+    async ({ total, surplus, expectedTotal, expectedSurplus, expectedDiagnostics }) => {
       apiClient.callFlatApi = vi.fn(async () =>
         makeRawResponse([
           makeRawSeat({
@@ -485,7 +553,7 @@ describe('SubscriptionTokenPlanService.listTokenPlanSeats — orchestration', ()
         surplusValue: expectedSurplus,
         unit: 'Credits',
       });
-      expect(result.diagnostics).toEqual([]);
+      expect(result.diagnostics).toEqual(expectedDiagnostics);
     },
   );
 
@@ -509,7 +577,7 @@ describe('SubscriptionTokenPlanService.listTokenPlanSeats — orchestration', ()
     expect(result.items[0].cycle).toBeNull();
   });
 
-  it('preserves historical Credits with missing cycle amounts as zero', async () => {
+  it('preserves missing cycle amounts as unknown', async () => {
     apiClient.callFlatApi = vi.fn(async () =>
       makeRawResponse(
         [
@@ -532,11 +600,11 @@ describe('SubscriptionTokenPlanService.listTokenPlanSeats — orchestration', ()
     expect(result.items[0].cycle).toEqual({
       startTime: '2026-06-14T00:00:00+08:00',
       endTime: null,
-      totalValue: '0',
-      surplusValue: '0',
+      totalValue: null,
+      surplusValue: null,
       unit: 'Credits',
     });
-    expect(result.diagnostics).toEqual([]);
+    expect(result.diagnostics).toEqual([incompleteCredits]);
   });
 
   // ──────── Amount precision ────────
@@ -575,7 +643,7 @@ describe('SubscriptionTokenPlanService.listTokenPlanSeats — orchestration', ()
     apiClient.callFlatApi = vi.fn(async () => {
       throw new Error('Network error');
     });
-    await expect(service.listTokenPlanSeats()).rejects.toThrow(/network/i);
+    await expect(service.listTokenPlanSeats()).rejects.toMatchObject({ exitCode: 3 });
   });
 
   it('throws when API returns Success=false envelope (strict contract)', async () => {
@@ -587,31 +655,30 @@ describe('SubscriptionTokenPlanService.listTokenPlanSeats — orchestration', ()
       Message: 'Backend unavailable',
       Success: false,
     }));
-    await expect(service.listTokenPlanSeats()).rejects.toThrow(
-      /Backend unavailable|InternalError/i,
-    );
+    await expect(service.listTokenPlanSeats()).rejects.toMatchObject({ exitCode: 1 });
   });
 
   // ──────── Param identity ────────
 
-  it('targets product=BssOpenAPI-V3 and action=GetSubscriptionDetail', async () => {
+  it('targets the declared seat details service and keeps historical statuses in scope', async () => {
     await service.listTokenPlanSeats();
     const call = apiClient.callFlatApi.mock.calls[0]?.[0] as {
       product?: string;
       action?: string;
     };
-    expect(call.product).toMatch(/BssOpenAPI/i);
-    expect(call.action).toBe('GetSubscriptionDetail');
+    expect(call.product).toBe('ModelStudio');
+    expect(call.action).toBe('GetSubscriptionSeatDetails');
+    expect((call as { params?: Record<string, unknown> }).params).not.toHaveProperty(
+      'StatusListStr',
+    );
   });
 
-  it('passes a non-empty productCode in lowercase', async () => {
+  it('uses the English default and stable seat ordering', async () => {
     await service.listTokenPlanSeats();
     const call = apiClient.callFlatApi.mock.calls[0]?.[0] as {
       params?: Record<string, unknown>;
     };
-    const code = call.params?.productCode;
-    expect(typeof code).toBe('string');
-    expect((code as string).length).toBeGreaterThan(0);
-    expect(code).toBe((code as string).toLowerCase());
+    expect(call.params?.Locale).toBe('en-US');
+    expect(call.params?.SortType).toBe('GMT_MODIFIED_DESC');
   });
 });

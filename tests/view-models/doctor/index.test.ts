@@ -8,7 +8,12 @@ describe('buildDoctorViewModel', () => {
     { name: 'auth', status: 'pass', detail: 'demo@qwencloud.com' },
     { name: 'token', status: 'pass', detail: 'expires in 23h 45m' },
     { name: 'network', status: 'pass', detail: 'latency 42ms' },
-    { name: 'shell_completion', status: 'warn', detail: 'not installed', action: 'qwencloud completion install' },
+    {
+      name: 'shell_completion',
+      status: 'warn',
+      detail: 'not installed',
+      action: 'qwencloud completion install',
+    },
     { name: 'global_config', status: 'pass', detail: '~/.qwencloud/config.json' },
     { name: 'project_config', status: 'info', detail: 'not found, using global defaults' },
   ];
@@ -33,8 +38,15 @@ describe('buildDoctorViewModel', () => {
       { name: 'auth', status: 'fail', detail: 'Not authenticated', action: 'qwencloud login' },
     ];
     // Override auth to fail (replace the pass one)
-    const allChecks = checks.filter((c, i, _arr) => i < 5 || c.name !== 'auth' || c.status === 'fail');
-    allChecks[1] = { name: 'auth', status: 'fail', detail: 'Not authenticated', action: 'qwencloud login' };
+    const allChecks = checks.filter(
+      (c, i, _arr) => i < 5 || c.name !== 'auth' || c.status === 'fail',
+    );
+    allChecks[1] = {
+      name: 'auth',
+      status: 'fail',
+      detail: 'Not authenticated',
+      action: 'qwencloud login',
+    };
 
     const vm = buildDoctorViewModel('1.0.0', allChecks);
     expect(vm.exitCode).toBe(2);

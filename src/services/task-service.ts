@@ -243,7 +243,7 @@ const TASK_URL_FIELD: Record<string, string> = {
 
 /**
  * Collapse the internal working fields (`urls`, `artifacts`, `text`, …) into
- * the PRD success shape for the task's modality. Drops the raw backend
+ * the public result for the task's modality. Drops the raw backend
  * `output` and the internal `urls`, and derives `expires_in` from the signed
  * URL. `includeType` keeps `data.type` for `task get`, which reports it.
  */

@@ -117,9 +117,7 @@ describe('ApiClient.callFlatApi — gateway error paths', () => {
       'data/v2/api.json': { body: { error: 'server error' }, init: { status: 500 } },
     });
     const { createApiClient } = await import('../../src/api/api-client.js');
-    await expect(
-      createApiClient().callFlatApi({ product: 'p', action: 'a' }),
-    ).rejects.toThrow();
+    await expect(createApiClient().callFlatApi({ product: 'p', action: 'a' })).rejects.toThrow();
   });
 
   it('throws when gateway code is not "200"', async () => {
@@ -127,9 +125,7 @@ describe('ApiClient.callFlatApi — gateway error paths', () => {
       'data/v2/api.json': () => ({ code: '403', message: 'ConsoleNeedLogin' }),
     });
     const { createApiClient } = await import('../../src/api/api-client.js');
-    await expect(
-      createApiClient().callFlatApi({ product: 'p', action: 'a' }),
-    ).rejects.toThrow();
+    await expect(createApiClient().callFlatApi({ product: 'p', action: 'a' })).rejects.toThrow();
   });
 
   it('error includes gateway message for diagnostics', async () => {
@@ -462,9 +458,7 @@ describe('ApiClient — network errors', () => {
 
     try {
       const { createApiClient } = await import('../../src/api/api-client.js');
-      await expect(
-        createApiClient().callFlatApi({ product: 'p', action: 'a' }),
-      ).rejects.toThrow();
+      await expect(createApiClient().callFlatApi({ product: 'p', action: 'a' })).rejects.toThrow();
     } finally {
       globalThis.fetch = previous;
     }
@@ -483,6 +477,103 @@ describe('ApiClient — network errors', () => {
       ).rejects.toThrow();
     } finally {
       globalThis.fetch = previous;
+    }
+  });
+});
+
+describe('ApiClient regional credential issuance', () => {
+  it.each(['ap-southeast-1', 'cn-beijing'])('issues a credential in %s', async (region) => {
+    activeMock = mockFetch({
+      'data/v2/api.json': (req: RecordedRequest) => {
+        const body = JSON.parse(req.body!);
+        expect(body).toEqual({
+          product: 'ModelStudioRegional',
+          action: 'GenerateCLIAccessToken',
+          version: '2026-02-10',
+          region,
+          params: {},
+        });
+        return { code: '200', successResponse: true, data: { cliAccessToken: 'mock-derived' } };
+      },
+    });
+    const { createApiClient } = await import('../../src/api/api-client.js');
+    expect(
+      await createApiClient().callFlatApi({
+        product: 'ModelStudioRegional',
+        action: 'GenerateCLIAccessToken',
+        version: '2026-02-10',
+        region,
+        params: {},
+      }),
+    ).toEqual({ cliAccessToken: 'mock-derived' });
+  });
+  it.each(['unsupported', 'cn-beijing'])(
+    'rejects an unrelated regional flat request for %s before transport',
+    async (region) => {
+      const fetch = vi.spyOn(globalThis, 'fetch');
+      try {
+        const { createApiClient } = await import('../../src/api/api-client.js');
+        await expect(
+          createApiClient().callFlatApi({
+            product: 'BssOpenAPI-V3',
+            action: 'MaasListConsumeSummary',
+            region,
+            params: {},
+          }),
+        ).rejects.toThrow('Unsupported API region');
+        expect(fetch).not.toHaveBeenCalled();
+      } finally {
+        fetch.mockRestore();
+      }
+    },
+  );
+});
+
+describe('Regional metadata forwarding', () => {
+  it.each([
+    ['ap-southeast-1', 'QWENCLOUD'],
+    ['cn-beijing', 'CN_BEIJING_QWENCLOUD'],
+    ['us-east-1', 'US_EAST_1_QWENCLOUD'],
+    ['eu-central-1', 'EU_CENTRAL_1_QWENCLOUD'],
+    ['cn-hongkong', 'CN_HONGKONG_QWENCLOUD'],
+    ['ap-northeast-1', 'AP_NORTHEAST_1_QWENCLOUD'],
+  ])('pairs region and console site for %s', async (region, consoleSite) => {
+    activeMock = mockFetch({
+      'data/v2/api.json': (req: RecordedRequest) => {
+        const body = JSON.parse(req.body!);
+        expect(body.region).toBe(region);
+        expect(body.product).toBe('sfm_bailian');
+        expect(body.action).toBe('IntlBroadScopeAspnGateway');
+        const data = JSON.parse(body.params.Data);
+        expect(data.reqDTO).toEqual({ pageNo: 1, pageSize: 100 });
+        expect(data.cornerstoneParam.consoleSite).toBe(consoleSite);
+        expect(data.cornerstoneParam).not.toHaveProperty('switchAgent');
+        return {
+          code: '200',
+          data: { DataV2: { ret: ['SUCCESS::ok'], data: { data: { items: [], total: 0 } } } },
+        };
+      },
+    });
+    const { createApiClient } = await import('../../src/api/api-client.js');
+    expect(
+      await createApiClient().callEnvelopeApi({
+        api: 'zeldaEasy.bailian-dash-workspace.api-key.listApiKeys4Agent',
+        region,
+        data: { pageNo: 1, pageSize: 100 },
+        cornerstoneParam: { consoleSite: 'wrong' },
+      }),
+    ).toEqual({ items: [], total: 0 });
+  });
+  it('rejects an unregistered envelope region before transport', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    try {
+      const { createApiClient } = await import('../../src/api/api-client.js');
+      await expect(
+        createApiClient().callEnvelopeApi({ api: 'test.api', region: 'unsupported', data: {} }),
+      ).rejects.toThrow('Unsupported envelope region');
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      fetch.mockRestore();
     }
   });
 });

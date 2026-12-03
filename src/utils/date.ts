@@ -2,13 +2,17 @@
  * Parse --period preset into { from, to } date strings.
  * Presets: today, yesterday, week, month (default), last-month, quarter, year, YYYY-MM
  */
-export function parsePeriod(period: string): { from: string; to: string } {
+export function parsePeriod(period: string, utc = false): { from: string; to: string } {
   // Normalize aliases from CLI help text
   if (period === 'this-week') period = 'week';
   if (period === 'this-month') period = 'month';
 
   const now = new Date();
-  const today = formatDate(now);
+  const today = formatDate(now, utc);
+  const year = utc ? now.getUTCFullYear() : now.getFullYear();
+  const month = utc ? now.getUTCMonth() : now.getMonth();
+  const date = (y: number, m: number, d: number) =>
+    utc ? new Date(Date.UTC(y, m, d)) : new Date(y, m, d);
 
   switch (period) {
     case 'today':
@@ -16,35 +20,37 @@ export function parsePeriod(period: string): { from: string; to: string } {
 
     case 'yesterday': {
       const d = new Date(now);
-      d.setDate(d.getDate() - 1);
-      const y = formatDate(d);
+      if (utc) d.setUTCDate(d.getUTCDate() - 1);
+      else d.setDate(d.getDate() - 1);
+      const y = formatDate(d, utc);
       return { from: y, to: y };
     }
 
     case 'week': {
       const d = new Date(now);
-      d.setDate(d.getDate() - 6);
-      return { from: formatDate(d), to: today };
+      if (utc) d.setUTCDate(d.getUTCDate() - 6);
+      else d.setDate(d.getDate() - 6);
+      return { from: formatDate(d, utc), to: today };
     }
 
     case 'month': {
-      const from = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+      const from = `${year}-${String(month + 1).padStart(2, '0')}-01`;
       return { from, to: today };
     }
 
     case 'last-month': {
-      const d = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      const last = new Date(now.getFullYear(), now.getMonth(), 0);
-      return { from: formatDate(d), to: formatDate(last) };
+      const d = date(year, month - 1, 1);
+      const last = date(year, month, 0);
+      return { from: formatDate(d, utc), to: formatDate(last, utc) };
     }
 
     case 'quarter': {
-      const qStart = new Date(now.getFullYear(), Math.floor(now.getMonth() / 3) * 3, 1);
-      return { from: formatDate(qStart), to: today };
+      const qStart = date(year, Math.floor(month / 3) * 3, 1);
+      return { from: formatDate(qStart, utc), to: today };
     }
 
     case 'year': {
-      return { from: `${now.getFullYear()}-01-01`, to: today };
+      return { from: `${year}-01-01`, to: today };
     }
 
     default: {
@@ -57,8 +63,8 @@ export function parsePeriod(period: string): { from: string; to: string } {
           throw new Error(`Invalid period: '${period}'. Month must be between 01 and 12`);
         }
         const from = `${year}-${String(month).padStart(2, '0')}-01`;
-        const last = new Date(year, month, 0);
-        return { from, to: formatDate(last) };
+        const last = date(year, month, 0);
+        return { from, to: formatDate(last, utc) };
       }
       throw new Error(
         `Invalid period: '${period}'. Valid: today, yesterday, week, month, last-month, quarter, year, YYYY-MM`,
@@ -76,9 +82,10 @@ export function resolveDateRange(options: {
   to?: string;
   days?: number;
   period?: string;
+  utc?: boolean;
 }): { from: string; to: string } {
   const now = new Date();
-  const today = formatDate(now);
+  const today = formatDate(now, options.utc);
 
   // Priority 1: explicit from/to
   if (options.from || options.to) {
@@ -89,17 +96,18 @@ export function resolveDateRange(options: {
   // Priority 2: --days shorthand
   if (options.days) {
     const d = new Date(now);
-    d.setDate(d.getDate() - options.days + 1);
-    return { from: formatDate(d), to: today };
+    if (options.utc) d.setUTCDate(d.getUTCDate() - options.days + 1);
+    else d.setDate(d.getDate() - options.days + 1);
+    return { from: formatDate(d, options.utc), to: today };
   }
 
   // Priority 3: --period preset
   if (options.period) {
-    return parsePeriod(options.period);
+    return parsePeriod(options.period, options.utc);
   }
 
   // Default: current month
-  return parsePeriod('month');
+  return parsePeriod('month', options.utc);
 }
 
 /**
@@ -145,14 +153,12 @@ export function normalizeToFullDate(dateStr: string, position: 'start' | 'end'):
 }
 
 /**
- * Format a Date to YYYY-MM-DD string using local time (not UTC).
- * This avoids off-by-one errors near midnight when the local date
- * differs from the UTC date.
+ * Format a Date to YYYY-MM-DD in local time by default, or UTC when requested.
  */
-export function formatDate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
+export function formatDate(d: Date, utc = false): string {
+  const y = utc ? d.getUTCFullYear() : d.getFullYear();
+  const m = String((utc ? d.getUTCMonth() : d.getMonth()) + 1).padStart(2, '0');
+  const day = String(utc ? d.getUTCDate() : d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
 }
 
@@ -179,4 +185,14 @@ export function formatRelativeTime(isoDate: string): string {
     return `in ${hours}h ${remainMins}m`;
   }
   return `in ${minutes}m`;
+}
+
+export const BILLING_UTC_TIME_NOTE = 'Times: UTC (UTC+0).';
+
+export function formatBillingUtcTime(value: string | null | undefined): string {
+  if (!value || !/(?:Z|[+-]\d{2}:?\d{2})$/.test(value)) return '—';
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp)
+    ? new Date(timestamp).toISOString().slice(0, 19).replace('T', ' ')
+    : '—';
 }

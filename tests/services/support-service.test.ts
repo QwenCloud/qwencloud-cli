@@ -68,10 +68,7 @@ describe('SupportService.listTickets — server-side pagination', () => {
   it('returns tickets from the server response directly', async () => {
     apiClient.callFlatApi.mockResolvedValue({
       Data: {
-        DataInfo: [
-          rawTicket('130000001', 'Ticket A'),
-          rawTicket('130000002', 'Ticket B'),
-        ],
+        DataInfo: [rawTicket('130000001', 'Ticket A'), rawTicket('130000002', 'Ticket B')],
         Total: 20,
       },
       Message: 'successful',

@@ -339,7 +339,10 @@ describe('unwrapResponse — Type B', () => {
   });
 
   it('throws GatewayShapeError when DataV2.data is missing', () => {
-    const raw = { code: '200', data: { DataV2: { ret: ['SUCCESS::ok'] } } } as RawApiEnvelope<unknown>;
+    const raw = {
+      code: '200',
+      data: { DataV2: { ret: ['SUCCESS::ok'] } },
+    } as RawApiEnvelope<unknown>;
     const out = unwrapResponse('B', raw);
     // With ret present but no data.data, returns null data
     expect(out.data).toBeNull();

@@ -15,7 +15,10 @@ import { describe, it, expect } from 'vitest';
 import { render } from 'ink-testing-library';
 import stripAnsi from 'strip-ansi';
 import { DocsSearchInk } from '../../src/ui/DocsSearch.js';
-import type { DocsSearchViewModel, DocsSearchItemViewModel } from '../../src/view-models/docs/index.js';
+import type {
+  DocsSearchViewModel,
+  DocsSearchItemViewModel,
+} from '../../src/view-models/docs/index.js';
 
 function frame(el: React.ReactElement): string {
   const { lastFrame } = render(el);
@@ -91,11 +94,7 @@ describe('DocsSearchInk — degradation', () => {
       <DocsSearchInk
         vm={vm({
           totalCount: 3,
-          items: [
-            item({ isDegraded: true }),
-            item({ isDegraded: true }),
-            item(),
-          ],
+          items: [item({ isDegraded: true }), item({ isDegraded: true }), item()],
           diagnostics: ['search.fields_incomplete'],
         })}
       />,
@@ -110,10 +109,7 @@ describe('DocsSearchInk — degradation', () => {
         <DocsSearchInk
           vm={vm({
             totalCount: 2,
-            items: [
-              item({ isDegraded: true }),
-              item({ isDegraded: true }),
-            ],
+            items: [item({ isDegraded: true }), item({ isDegraded: true })],
             diagnostics: ['search.fields_incomplete'],
           })}
         />,
@@ -124,9 +120,7 @@ describe('DocsSearchInk — degradation', () => {
 
 describe('DocsSearchInk — empty', () => {
   it('renders an empty-state hint when items is empty', () => {
-    const out = frame(
-      <DocsSearchInk vm={vm({ totalCount: 0, items: [], isEmpty: true })} />,
-    );
+    const out = frame(<DocsSearchInk vm={vm({ totalCount: 0, items: [], isEmpty: true })} />);
     expect(out.toLowerCase()).toMatch(/no\s+results|no\s+matches|没有|未找到/);
   });
 });

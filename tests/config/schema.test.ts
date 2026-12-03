@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { CONFIG_DEFAULTS, VALID_KEYS, PUBLIC_KEYS, isValidKey, isPublicKey, validateConfigValue } from '../../src/config/schema.js';
+import {
+  CONFIG_DEFAULTS,
+  VALID_KEYS,
+  PUBLIC_KEYS,
+  isValidKey,
+  isPublicKey,
+  validateConfigValue,
+} from '../../src/config/schema.js';
 
 describe('CONFIG_DEFAULTS', () => {
   it('has correct default values', () => {
@@ -100,7 +107,9 @@ describe('validateConfigValue', () => {
 
   describe('auth.endpoint', () => {
     it('accepts valid URLs', () => {
-      expect(validateConfigValue('auth.endpoint', 'https://mock-auth.test.qwencloud.com')).toBeNull();
+      expect(
+        validateConfigValue('auth.endpoint', 'https://mock-auth.test.qwencloud.com'),
+      ).toBeNull();
       expect(validateConfigValue('auth.endpoint', 'http://localhost:8080')).toBeNull();
     });
 

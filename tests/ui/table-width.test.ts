@@ -98,8 +98,8 @@ describe('Recent order responsive layout', () => {
           'mock-order-0102',
           'Purchase',
           'Renew',
-          '2026-09-20 12:00:01 (UTC)',
-          '2026-09-16 12:09:06 (UTC)',
+          '2026-09-20 12:00:01',
+          '2026-09-16 12:09:06',
           '$-156.96',
           '$52.32',
           'Paid',
@@ -107,13 +107,13 @@ describe('Recent order responsive layout', () => {
         ]) {
           expect(output).toContain(value);
         }
-        if (width >= 79) {
+        if (width >= 73) {
           expect(output).toMatch(/Order ID +│ Type +│ Date +│ Amount +│ Status/);
           expect(output).not.toContain('Order ID:');
         } else {
           expect(output).toContain('Order ID: mock-order-0101');
           expect(output).toContain('Type: Purchase');
-          expect(output).toContain('Date: 2026-09-20 12:00:01 (UTC)');
+          expect(output).toContain('Date: 2026-09-20 12:00:01');
           expect(output).toContain('Amount: $-156.96');
           expect(output).toContain('Status: Paid\n\n    Order ID: mock-order-0102');
           expect(output).not.toContain('│');
@@ -152,7 +152,7 @@ describe('Recent order responsive layout', () => {
 
       order.id = 'mock-order-0101';
       vm.recentOrdersSection!.orders = [order];
-      for (const width of [78, 79]) {
+      for (const width of [72, 73]) {
         terminal.columns = width;
         screen.rerender(
           createElement(Box, { width }, createElement(SubscriptionStatusInk, { vm })),
@@ -161,7 +161,7 @@ describe('Recent order responsive layout', () => {
         const output = stripAnsi(screen.lastFrame() ?? '');
         expect(output).toContain('团队订阅');
         expect(output).toContain('已支付');
-        expect(output.includes('Order ID:')).toBe(width === 78);
+        expect(output.includes('Order ID:')).toBe(width === 72);
         for (const line of output.split('\n'))
           expect(visibleWidth(line)).toBeLessThanOrEqual(width);
       }
@@ -235,8 +235,9 @@ describe('Status detail record spacing', () => {
         expect(normalized).toContain(value);
       for (const line of output.split('\n')) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
       expect(output).not.toContain('…');
-      expect(text).toContain('mock-seat-01234567890123456789');
-      expect(text).not.toMatch(/\x1b/);
+      expect(text.replace(/\s/g, '')).toContain('mock-seat-01234567890123456789');
+      for (const line of text.split('\n')) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+      expect(text).not.toContain(String.fromCharCode(27));
       if (width === 120) expect(output).toMatch(/SEAT ID +│ SEAT TYPE +│ STATUS/);
       else expect(text).toContain('SEAT ID:');
     } finally {
@@ -250,8 +251,8 @@ describe('Status detail record spacing', () => {
     layout: 'records' as const,
     headers: ['TIER', 'WINDOW', 'TOTAL CREDITS', 'REMAINING (%)', 'RESET AT'],
     rows: [
-      ['Lite', 'weekly', '100', '50%', '2026-11-02 00:00:00 (UTC)'],
-      ['Pro', 'weekly', '200', '0%', '2026-11-02 00:00:00 (UTC)'],
+      ['Lite', 'weekly', '100', '50%', '2026-11-02 00:00:00'],
+      ['Pro', 'weekly', '200', '0%', '2026-11-02 00:00:00'],
     ],
     emptyMessage: 'No windows.',
   };
@@ -268,7 +269,7 @@ describe('Status detail record spacing', () => {
     try {
       const output = stripAnsi(screen.lastFrame() ?? '');
       expect(output).toContain(`CREDIT WINDOWS${'\n'.repeat(recordTitleGap + 1)}TIER: Lite`);
-      expect(output).toContain('RESET AT: 2026-11-02 00:00:00 (UTC)\n\nTIER: Pro');
+      expect(output).toContain('RESET AT: 2026-11-02 00:00:00\n\nTIER: Pro');
       expect(output).not.toContain('Note: Widen the terminal');
     } finally {
       screen.unmount();
@@ -297,7 +298,7 @@ describe('Status detail record spacing', () => {
     try {
       const narrow = stripAnsi(screen.lastFrame() ?? '');
       expect(narrow).toContain('    CREDIT WINDOWS\n    TIER: Lite');
-      expect(narrow).toContain('    RESET AT: 2026-11-02 00:00:00 (UTC)\n\n    TIER: Pro');
+      expect(narrow).toContain('    RESET AT: 2026-11-02 00:00:00\n\n    TIER: Pro');
       terminal.columns = 120;
       screen.rerender(
         createElement(Box, { width: 120 }, createElement(SubscriptionTokenPlanStatusInk, { vm })),
@@ -467,7 +468,7 @@ describe('Token Plan catalog layout', () => {
         expect(output).not.toContain('…');
       }
       for (const line of table.split('\n')) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
-      expect(text).not.toMatch(/\x1b/);
+      expect(text).not.toContain(String.fromCharCode(27));
       expect(text).not.toContain('Note: Widen the terminal');
       const expected: TokenPlanListJsonResult = structuredClone(before);
       Reflect.deleteProperty(expected.sections[0]!.rows[0]!, 'monthlyCredits');

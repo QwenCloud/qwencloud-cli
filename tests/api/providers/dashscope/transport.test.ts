@@ -64,7 +64,7 @@ describe('DashScopeTransport', () => {
     });
 
     it('attaches the credential as a bearer authorization header', async () => {
-      const fetchMock = vi.fn(async () => jsonResponse({ ok: true }));
+      const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse({ ok: true }));
       const transport = makeTransport(fetchMock as unknown as typeof fetch);
 
       await transport.request({ path: CHAT_PATH, method: 'POST', body: {} });
@@ -73,7 +73,7 @@ describe('DashScopeTransport', () => {
     });
 
     it('serializes the body as JSON', async () => {
-      const fetchMock = vi.fn(async () => jsonResponse({ ok: true }));
+      const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse({ ok: true }));
       const transport = makeTransport(fetchMock as unknown as typeof fetch);
 
       await transport.request({ path: CHAT_PATH, method: 'POST', body: { model: 'qwen3.7-max' } });
@@ -82,7 +82,7 @@ describe('DashScopeTransport', () => {
     });
 
     it('sends a caller-supplied pre-serialized body verbatim', async () => {
-      const fetchMock = vi.fn(async () => jsonResponse({ ok: true }));
+      const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse({ ok: true }));
       const transport = makeTransport(fetchMock as unknown as typeof fetch);
       const rawBody = '{"temperature":2.0}';
 
@@ -92,7 +92,7 @@ describe('DashScopeTransport', () => {
     });
 
     it('merges caller-supplied headers alongside the authorization header', async () => {
-      const fetchMock = vi.fn(async () => jsonResponse({ ok: true }));
+      const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse({ ok: true }));
       const transport = makeTransport(fetchMock as unknown as typeof fetch);
 
       await transport.request({
@@ -108,7 +108,7 @@ describe('DashScopeTransport', () => {
     });
 
     it('attaches the branded User-Agent and source-config header', async () => {
-      const fetchMock = vi.fn(async () => jsonResponse({ ok: true }));
+      const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse({ ok: true }));
       const transport = makeTransport(fetchMock as unknown as typeof fetch, 'sk-ws-abc');
 
       await transport.request({ path: CHAT_PATH, method: 'POST', body: {} });
@@ -129,7 +129,7 @@ describe('DashScopeTransport', () => {
         ['oauth-access-token', 'other'],
       ];
       for (const [token, tier] of cases) {
-        const fetchMock = vi.fn(async () => jsonResponse({ ok: true }));
+        const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse({ ok: true }));
         const transport = makeTransport(fetchMock as unknown as typeof fetch, token);
         await transport.request({ path: CHAT_PATH, method: 'POST', body: {} });
         const config = JSON.parse(capturedHeaders(fetchMock)['X-DashScope-Source-Config']!);
@@ -142,16 +142,19 @@ describe('DashScopeTransport', () => {
       const fetchMock = vi.fn(async () => jsonResponse(payload));
       const transport = makeTransport(fetchMock as unknown as typeof fetch);
 
-      await expect(transport.request({ path: CHAT_PATH, method: 'POST', body: {} })).resolves.toEqual(
-        payload,
-      );
+      await expect(
+        transport.request({ path: CHAT_PATH, method: 'POST', body: {} }),
+      ).resolves.toEqual(payload);
     });
   });
 
   describe('error normalization', () => {
     it('normalizes the nested error dialect', async () => {
       const fetchMock = vi.fn(async () =>
-        jsonResponse({ error: { code: 'InvalidParameter', message: 'temperature must be Float' } }, 400),
+        jsonResponse(
+          { error: { code: 'InvalidParameter', message: 'temperature must be Float' } },
+          400,
+        ),
       );
       const transport = makeTransport(fetchMock as unknown as typeof fetch);
 
@@ -168,7 +171,10 @@ describe('DashScopeTransport', () => {
 
     it('normalizes the flat error dialect', async () => {
       const fetchMock = vi.fn(async () =>
-        jsonResponse({ code: 'Throttling', message: 'Requests throttled.', request_id: 'req-1' }, 429),
+        jsonResponse(
+          { code: 'Throttling', message: 'Requests throttled.', request_id: 'req-1' },
+          429,
+        ),
       );
       const transport = makeTransport(fetchMock as unknown as typeof fetch);
 
@@ -201,7 +207,9 @@ describe('DashScopeTransport', () => {
     });
 
     it('does not retry a failed request', async () => {
-      const fetchMock = vi.fn(async () => jsonResponse({ code: 'ServerError', message: 'boom' }, 500));
+      const fetchMock = vi.fn(async () =>
+        jsonResponse({ code: 'ServerError', message: 'boom' }, 500),
+      );
       const transport = makeTransport(fetchMock as unknown as typeof fetch);
 
       await expect(
@@ -227,8 +235,12 @@ describe('DashScopeTransport', () => {
 
         expect((captured as CliError).code).toBe('MODEL_NOT_SUPPORTED');
         expect((captured as CliError).message).toContain('not covered by your Token Plan');
-        expect((captured as CliError).message).toContain('token-plan/personal/token-plan-personal-overview');
-        expect((captured as CliError).message).toContain('token-plan/team/token-plan-team-overview');
+        expect((captured as CliError).message).toContain(
+          'token-plan/personal/token-plan-personal-overview',
+        );
+        expect((captured as CliError).message).toContain(
+          'token-plan/team/token-plan-team-overview',
+        );
       },
     );
 
@@ -297,9 +309,9 @@ describe('DashScopeTransport', () => {
       const fetchMock = vi.fn(async () => response);
       const transport = makeTransport(fetchMock as unknown as typeof fetch);
 
-      await expect(transport.requestRaw({ path: CHAT_PATH, method: 'POST', body: {} })).resolves.toBe(
-        response,
-      );
+      await expect(
+        transport.requestRaw({ path: CHAT_PATH, method: 'POST', body: {} }),
+      ).resolves.toBe(response);
     });
 
     it('still raises on a failing status when requesting a raw response', async () => {
@@ -316,10 +328,7 @@ describe('DashScopeTransport', () => {
 
   describe('streaming (SSE) inactivity timer', () => {
     /** A streaming Response whose body emits chunks on the given schedule. */
-    function streamingResponse(
-      chunks: string[],
-      { gapMs = 0 }: { gapMs?: number } = {},
-    ): Response {
+    function streamingResponse(chunks: string[], { gapMs = 0 }: { gapMs?: number } = {}): Response {
       const encoder = new TextEncoder();
       let i = 0;
       const body = new ReadableStream<Uint8Array>({

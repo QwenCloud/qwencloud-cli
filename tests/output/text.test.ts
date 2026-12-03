@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { printText, formatKeyValue, formatSectionTitle, formatSectionFooter } from '../../src/output/text.js';
+import {
+  printText,
+  formatKeyValue,
+  formatSectionTitle,
+  formatSectionFooter,
+} from '../../src/output/text.js';
 
 describe('printText', () => {
   let consoleLogSpy: ReturnType<typeof vi.spyOn>;

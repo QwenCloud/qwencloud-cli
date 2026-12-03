@@ -68,15 +68,23 @@ describe('BillingService.getPaygBreakdown', () => {
 
   it('returns daily breakdown with correct period and granularity', async () => {
     adapter.toNormalizedItem.mockReturnValue({
-      lineItemCat: 'LLM Token', billingDate: '2026-05-01', billingMonth: '2026-05',
-      modelId: 'qwen-plus', usageValue: 5000, cost: 0.5, billingUnit: 'tokens', isFree: false,
+      lineItemCat: 'LLM Token',
+      billingDate: '2026-05-01',
+      billingMonth: '2026-05',
+      modelId: 'qwen-plus',
+      usageValue: 5000,
+      cost: 0.5,
+      billingUnit: 'tokens',
+      isFree: false,
     });
     apiClient.callFlatApi.mockResolvedValue({
       Data: [makeLineItem({ BillingDate: '2026-05-01', BillingMonth: '2026-05' })],
     });
 
     const result = await service.getPaygBreakdown({
-      from: '2026-05-01', to: '2026-05-03', granularity: 'day',
+      from: '2026-05-01',
+      to: '2026-05-03',
+      granularity: 'day',
     });
     expect(result.granularity).toBe('day');
     expect(result.period.from).toBe('2026-05-01');
@@ -87,19 +95,37 @@ describe('BillingService.getPaygBreakdown', () => {
   it('aggregates into monthly rows when granularity=month', async () => {
     adapter.toNormalizedItem
       .mockReturnValueOnce({
-        lineItemCat: 'LLM Token', billingDate: '2026-04-15', billingMonth: '2026-04',
-        modelId: 'qwen-plus', usageValue: 3000, cost: 0.3, billingUnit: 'tokens', isFree: false,
+        lineItemCat: 'LLM Token',
+        billingDate: '2026-04-15',
+        billingMonth: '2026-04',
+        modelId: 'qwen-plus',
+        usageValue: 3000,
+        cost: 0.3,
+        billingUnit: 'tokens',
+        isFree: false,
       })
       .mockReturnValueOnce({
-        lineItemCat: 'LLM Token', billingDate: '2026-05-10', billingMonth: '2026-05',
-        modelId: 'qwen-plus', usageValue: 7000, cost: 0.7, billingUnit: 'tokens', isFree: false,
+        lineItemCat: 'LLM Token',
+        billingDate: '2026-05-10',
+        billingMonth: '2026-05',
+        modelId: 'qwen-plus',
+        usageValue: 7000,
+        cost: 0.7,
+        billingUnit: 'tokens',
+        isFree: false,
       });
     apiClient.callFlatApi
-      .mockResolvedValueOnce({ Data: [makeLineItem({ BillingDate: '2026-04-15', BillingMonth: '2026-04' })] })
-      .mockResolvedValueOnce({ Data: [makeLineItem({ BillingDate: '2026-05-10', BillingMonth: '2026-05' })] });
+      .mockResolvedValueOnce({
+        Data: [makeLineItem({ BillingDate: '2026-04-15', BillingMonth: '2026-04' })],
+      })
+      .mockResolvedValueOnce({
+        Data: [makeLineItem({ BillingDate: '2026-05-10', BillingMonth: '2026-05' })],
+      });
 
     const result = await service.getPaygBreakdown({
-      from: '2026-04-01', to: '2026-05-31', granularity: 'month',
+      from: '2026-04-01',
+      to: '2026-05-31',
+      granularity: 'month',
     });
     expect(result.granularity).toBe('month');
     expect(result.rows.length).toBeGreaterThanOrEqual(1);
@@ -107,8 +133,14 @@ describe('BillingService.getPaygBreakdown', () => {
 
   it('aggregates into quarterly rows when granularity=quarter', async () => {
     adapter.toNormalizedItem.mockReturnValue({
-      lineItemCat: 'LLM Token', billingDate: '2026-01-15', billingMonth: '2026-01',
-      modelId: 'qwen-plus', usageValue: 1000, cost: 0.1, billingUnit: 'tokens', isFree: false,
+      lineItemCat: 'LLM Token',
+      billingDate: '2026-01-15',
+      billingMonth: '2026-01',
+      modelId: 'qwen-plus',
+      usageValue: 1000,
+      cost: 0.1,
+      billingUnit: 'tokens',
+      isFree: false,
     });
     apiClient.callFlatApi
       .mockResolvedValueOnce({ Data: [makeLineItem({ BillingDate: '2026-01-15' })] })
@@ -116,7 +148,9 @@ describe('BillingService.getPaygBreakdown', () => {
       .mockResolvedValueOnce({ Data: [] });
 
     const result = await service.getPaygBreakdown({
-      from: '2026-01-01', to: '2026-03-31', granularity: 'quarter',
+      from: '2026-01-01',
+      to: '2026-03-31',
+      granularity: 'quarter',
     });
     expect(result.granularity).toBe('quarter');
   });
@@ -124,22 +158,33 @@ describe('BillingService.getPaygBreakdown', () => {
   it('returns empty rows when no data in date range', async () => {
     apiClient.callFlatApi.mockResolvedValue({ Data: [] });
     const result = await service.getPaygBreakdown({
-      from: '2026-05-01', to: '2026-05-31', granularity: 'day',
+      from: '2026-05-01',
+      to: '2026-05-31',
+      granularity: 'day',
     });
     expect(result.total.cost).toBe(0);
   });
 
   it('respects modelFilter parameter', async () => {
     adapter.toNormalizedItem.mockReturnValue({
-      lineItemCat: 'LLM Token', billingDate: '2026-05-01', billingMonth: '2026-05',
-      modelId: 'qwen-max', usageValue: 2000, cost: 0.8, billingUnit: 'tokens', isFree: false,
+      lineItemCat: 'LLM Token',
+      billingDate: '2026-05-01',
+      billingMonth: '2026-05',
+      modelId: 'qwen-max',
+      usageValue: 2000,
+      cost: 0.8,
+      billingUnit: 'tokens',
+      isFree: false,
     });
     apiClient.callFlatApi.mockResolvedValue({
       Data: [makeLineItem({ ModelName: 'qwen-max' })],
     });
 
     const result = await service.getPaygBreakdown({
-      from: '2026-05-01', to: '2026-05-31', granularity: 'day', modelFilter: 'qwen-max',
+      from: '2026-05-01',
+      to: '2026-05-31',
+      granularity: 'day',
+      modelFilter: 'qwen-max',
     });
     expect(result.model_id).toBe('qwen-max');
     const call = apiClient.callFlatApi.mock.calls[0][0] as { params: Record<string, unknown> };
@@ -149,22 +194,32 @@ describe('BillingService.getPaygBreakdown', () => {
   it('sets model_id to "all" when no modelFilter', async () => {
     apiClient.callFlatApi.mockResolvedValue({ Data: [] });
     const result = await service.getPaygBreakdown({
-      from: '2026-05-01', to: '2026-05-31', granularity: 'day',
+      from: '2026-05-01',
+      to: '2026-05-31',
+      granularity: 'day',
     });
     expect(result.model_id).toBe('all');
   });
 
   it('includes image usage in breakdown rows', async () => {
     adapter.toNormalizedItem.mockReturnValue({
-      lineItemCat: 'Image Gen', billingDate: '2026-05-01', billingMonth: '2026-05',
-      modelId: 'wanx-v1', usageValue: 10, cost: 0.3, billingUnit: 'images', isFree: false,
+      lineItemCat: 'Image Gen',
+      billingDate: '2026-05-01',
+      billingMonth: '2026-05',
+      modelId: 'wanx-v1',
+      usageValue: 10,
+      cost: 0.3,
+      billingUnit: 'images',
+      isFree: false,
     });
     apiClient.callFlatApi.mockResolvedValue({
       Data: [makeLineItem({ ModelName: 'wanx-v1', BillingItemCode: 'image_number' })],
     });
 
     const result = await service.getPaygBreakdown({
-      from: '2026-05-01', to: '2026-05-01', granularity: 'day',
+      from: '2026-05-01',
+      to: '2026-05-01',
+      granularity: 'day',
     });
     expect(result.total.usage?.images).toBeGreaterThan(0);
   });
@@ -172,7 +227,9 @@ describe('BillingService.getPaygBreakdown', () => {
   it('calls API once per calendar month for cross-month range', async () => {
     apiClient.callFlatApi.mockResolvedValue({ Data: [] });
     await service.getPaygBreakdown({
-      from: '2026-04-15', to: '2026-06-10', granularity: 'day',
+      from: '2026-04-15',
+      to: '2026-06-10',
+      granularity: 'day',
     });
     // splitIntoMonths('2026-04-15','2026-06-10') → 3 sub-ranges
     expect(apiClient.callFlatApi).toHaveBeenCalledTimes(3);
@@ -181,7 +238,9 @@ describe('BillingService.getPaygBreakdown', () => {
   it('normalizes YYYY-MM range to YYYY-MM-DD before calling API', async () => {
     apiClient.callFlatApi.mockResolvedValue({ Data: [] });
     const result = await service.getPaygBreakdown({
-      from: '2026-05', to: '2026-05', granularity: 'day',
+      from: '2026-05',
+      to: '2026-05',
+      granularity: 'day',
     });
     expect(apiClient.callFlatApi).toHaveBeenCalledTimes(1);
     const callParams = apiClient.callFlatApi.mock.calls[0]?.[0]?.params as {
@@ -290,7 +349,12 @@ describe('parseBillingItem — costMode variations', () => {
   });
 
   it('falls back through Amount → Cost in full mode', () => {
-    const item = makeLineItem({ RequireAmount: undefined, Amount: undefined, Cost: 7, ListPrice: 8 });
+    const item = makeLineItem({
+      RequireAmount: undefined,
+      Amount: undefined,
+      Cost: 7,
+      ListPrice: 8,
+    });
     const parsed = parseBillingItem(item, 'full');
     expect(parsed!.cost).toBe(7);
   });
@@ -302,7 +366,12 @@ describe('parseBillingItem — costMode variations', () => {
   });
 
   it('returns 0 cost when all cost fields are missing', () => {
-    const item = makeLineItem({ RequireAmount: undefined, Amount: undefined, Cost: undefined, ListPrice: undefined });
+    const item = makeLineItem({
+      RequireAmount: undefined,
+      Amount: undefined,
+      Cost: undefined,
+      ListPrice: undefined,
+    });
     const parsed = parseBillingItem(item);
     expect(parsed!.cost).toBe(0);
   });

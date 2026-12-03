@@ -40,14 +40,18 @@ describe('WorkspaceLimitInk', () => {
   });
 
   it('renders zero values when max is zero', () => {
-    const out = frame(<WorkspaceLimitInk vm={vm({ current: 0, max: 0, remaining: 0, utilizationPct: 0 })} />);
+    const out = frame(
+      <WorkspaceLimitInk vm={vm({ current: 0, max: 0, remaining: 0, utilizationPct: 0 })} />,
+    );
     expect(out).toContain('Current');
     expect(out).toContain('0');
     expect(out).toContain('Maximum');
   });
 
   it('renders fully utilized workspace', () => {
-    const out = frame(<WorkspaceLimitInk vm={vm({ current: 10, max: 10, remaining: 0, utilizationPct: 100 })} />);
+    const out = frame(
+      <WorkspaceLimitInk vm={vm({ current: 10, max: 10, remaining: 0, utilizationPct: 100 })} />,
+    );
     expect(out).toContain('Current');
     expect(out).toContain('10');
     expect(out).toContain('Maximum');

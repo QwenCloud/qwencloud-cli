@@ -185,7 +185,9 @@ export function transformUsageLimit(
 ): UsageLimit {
   const safe = raw ?? {};
   const alertThreshold =
-    safe.AlertThreshold == null || safe.AlertThreshold === '' ? '0' : String(safe.AlertThreshold);
+    safe.AlertThreshold == null || String(safe.AlertThreshold).trim() === ''
+      ? null
+      : String(safe.AlertThreshold);
   return {
     status: safe.Status ?? 'unknown',
     limitAmount: toAmountStringOrNull(safe.LimitAmount),

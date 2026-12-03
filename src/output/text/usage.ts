@@ -97,7 +97,7 @@ function renderCodingPlanTable(section: NonNullable<UsageSummaryViewModel['codin
     w.label,
     w.remaining,
     w.total,
-    `${w.progressBar.label}`,
+    `${w.usedPct}%`,
     w.nextReset,
   ]);
 

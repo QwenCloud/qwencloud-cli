@@ -106,6 +106,23 @@ function makeResult(
 // ────────────────────────────────────────────────────────────────────
 
 describe('buildTokenPlanSeatsViewModel — JSON mode', () => {
+  it.each(['active', 'expired', 'refunded', 'all'] as const)(
+    'preserves lifecycle status=%s in machine and human filters',
+    async (status) => {
+      const { buildTokenPlanSeatsViewModel } =
+        await import('../../../src/view-models/subscription/tokenplan-seats.js');
+      const result = {
+        page: { current: 1, size: 20, total: 0 },
+        filter: { specType: null, status },
+        items: [],
+        diagnostics: [],
+      };
+      expect(buildTokenPlanSeatsViewModel(result, 'json').filter.status).toBe(status);
+      expect(buildTokenPlanSeatsViewModel(result, 'text').header?.filter).toContain(
+        `status=${status}`,
+      );
+    },
+  );
   it('exposes full pagination + filter + items at top level', async () => {
     const { buildTokenPlanSeatsViewModel } =
       await import('../../../src/view-models/subscription/tokenplan-seats.js');

@@ -167,6 +167,10 @@ function expectRootRelocation(message: string, expectedPath: string): void {
   expect(message).toMatch(/root|move|top.level/i);
 }
 
+function validateUntrustedManifest(input: unknown): string | null {
+  return validateManifest(input as PluginManifest);
+}
+
 function loadFixture(declared: Record<string, unknown>, withHealthySibling = false): Command {
   writePackage(path.join(state.pluginsDir, 'node_modules', packageName), declared);
   const names = [packageName];
@@ -227,18 +231,18 @@ afterEach(() => {
 
 describe('minimum CLI versions belong only to the root manifest', () => {
   it('rejects an explicitly undefined descendant declaration before serialization', () => {
-    const error = validateManifest({
+    const error = validateUntrustedManifest({
       command: commandName,
       entry: './index.mjs',
       subcommands: [{ command: 'run', handlerKey: 'run', minCliVersion: undefined }],
-    } as unknown as PluginManifest);
+    });
     expect(error).not.toBeNull();
     expectRootRelocation(String(error), 'qwencloud.subcommands[0].minCliVersion');
   });
 
   it.each(nestedCases)('rejects $label during static validation', (scenario) => {
     const declared = nestedManifest(scenario);
-    const error = validateManifest(declared as unknown as PluginManifest);
+    const error = validateUntrustedManifest(declared);
     expect(error).not.toBeNull();
     expectRootRelocation(String(error), scenario.expectedPath);
 
@@ -298,7 +302,7 @@ describe('minimum CLI versions belong only to the root manifest', () => {
     async (minimum) => {
       const declared = rootManifest(minimum);
       const candidate = writePackage(path.join(state.root, 'candidate'), declared);
-      expect(validateManifest(declared as unknown as PluginManifest)).toBeNull();
+      expect(validateUntrustedManifest(declared)).toBeNull();
       expect(
         runPluginValidateChecks(candidate, new Set(), []).every((check) => check.status === 'pass'),
       ).toBe(true);
