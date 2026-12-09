@@ -9,7 +9,8 @@ const { mockQuestion, mockClose, mockCreateInterface, rlHolder } = await vi.hois
   const mockQuestion = vi.fn();
   const mockClose = vi.fn();
   const mockCreateInterface = vi.fn(() => {
-    const rl = Object.assign(new EE(), { close: mockClose, question: mockQuestion });
+    const rl = new EE();
+    Object.assign(rl, { close: mockClose, question: mockQuestion });
     rlHolder.instance = rl;
     return rl;
   });

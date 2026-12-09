@@ -27,6 +27,9 @@ import { makeMockApiClient } from '../helpers/api-client.js';
 /** Mock API client for development and testing. */
 export class MockApiClient implements ApiClient {
   private readonly fallback = makeMockApiClient();
+  benefitQuotaService = this.fallback.benefitQuotaService;
+  benefitSafemodeService = this.fallback.benefitSafemodeService;
+  benefitCouponService = this.fallback.benefitCouponService;
   workspaceService = this.fallback.workspaceService;
   billingService = this.fallback.billingService;
   subscriptionService = this.fallback.subscriptionService;

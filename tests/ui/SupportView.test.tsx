@@ -174,7 +174,7 @@ describe('<SupportViewInk /> messages section', () => {
     unmount();
   });
 
-  // BUG-8: the view model already masked email nicknames; the card renders the
+  // The view model masks email nicknames and the card renders the
   // masked value verbatim (no raw email leaks, no double-masking).
   it('renders the already-masked email nickName without leaking the raw address', () => {
     const vm = buildVM({

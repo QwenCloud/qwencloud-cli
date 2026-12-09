@@ -140,6 +140,34 @@ describe('buildModelDetailViewModel', () => {
     expect(vm.builtInTools[0].price).toBe('$5 / request');
   });
 
+  it('keeps distinct raw tool quotes in order and collapses exact duplicates', () => {
+    const quote = { name: 'web_search', api: 'Responses API', price: 10, unit: 'USD/1K calls' };
+    const detail: ModelDetail = {
+      ...mockDetail,
+      pricing: {
+        tiers: [],
+        built_in_tools: [
+          quote,
+          { ...quote, api: 'Chat API' },
+          { ...quote },
+          { ...quote, price: 5 },
+          { ...quote, unit: 'USD/per 1K calls' },
+          { ...quote, name: 'web_extract' },
+        ],
+      },
+    };
+
+    const vm = buildModelDetailViewModel(detail);
+
+    expect(vm.builtInTools).toEqual([
+      { name: 'web_search', api: 'Responses API', price: '$10 / 1K calls' },
+      { name: 'web_search', api: 'Chat API', price: '$10 / 1K calls' },
+      { name: 'web_search', api: 'Responses API', price: '$5 / 1K calls' },
+      { name: 'web_search', api: 'Responses API', price: '$10 / 1K calls' },
+      { name: 'web_extract', api: 'Responses API', price: '$10 / 1K calls' },
+    ]);
+  });
+
   it('includes category and snapshot in metadata when present', () => {
     const vm = buildModelDetailViewModel(mockDetail);
     expect(vm.metadata.category).toBe('Flagship');

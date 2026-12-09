@@ -196,7 +196,7 @@ export function usageLogsAction(
       // Interactive paginated table when stdout is a real TTY. Falls back to
       // the static Ink renderer for piped/redirected output and for empty
       // result sets, where there is nothing to page through.
-      const isInteractive = !!(process.stdout.isTTY && format === 'table');
+      const isInteractive = !!(process.stdin.isTTY && process.stdout.isTTY && format === 'table');
       if (isInteractive && !vm.isEmpty) {
         const loadPage = async (pageNum: number): Promise<Record<string, string>[]> => {
           const pageData = await client.getUsageLogs({ ...callOpts, page: pageNum });

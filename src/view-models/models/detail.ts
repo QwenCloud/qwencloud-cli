@@ -1,4 +1,4 @@
-import type { ModelDetail, Pricing } from '../../types/model.js';
+import type { ModelDetail, Pricing, RateLimits } from '../../types/model.js';
 import { humanizeNumber, humanizeWithUnit, formatAmount } from '../../output/humanize.js';
 import { abbreviateModality } from '../../utils/modality.js';
 import { CUR } from './shared.js';
@@ -302,10 +302,15 @@ function buildPricingLines(pricing: Pricing): PricingLineViewModel[] {
 function buildBuiltInTools(pricing: Pricing): BuiltInToolViewModel[] {
   if (!('built_in_tools' in pricing) || !pricing.built_in_tools) return [];
 
-  // Deduplicate by tool name — API may return duplicate entries
-  const unique = [...new Map(pricing.built_in_tools.map((t) => [t.name, t])).values()];
+  // The same tool can have distinct API prices or billing units.
+  const unique = new Map(
+    pricing.built_in_tools.map((tool) => [
+      JSON.stringify([tool.name, tool.api, tool.price, tool.unit]),
+      tool,
+    ]),
+  );
 
-  return unique.map((tool) => {
+  return [...unique.values()].map((tool) => {
     const unitRaw = tool.unit
       .replace(/^[A-Z]{3}\//, '')
       .replace(/^per\s+/i, '')
@@ -315,13 +320,9 @@ function buildBuiltInTools(pricing: Pricing): BuiltInToolViewModel[] {
   });
 }
 
-function formatRateLimits(rl: {
-  rpm: number;
-  tpm?: number;
-  concurrency?: number;
-  async_queue?: number;
-}): string {
-  const parts = [`RPM   ${humanizeNumber(rl.rpm)}`];
+function formatRateLimits(rl: RateLimits): string {
+  const parts: string[] = [];
+  if (rl.rpm != null) parts.push(`RPM   ${humanizeNumber(rl.rpm)}`);
   if (rl.tpm != null) parts.push(`TPM   ${humanizeNumber(rl.tpm)}`);
   if (rl.concurrency != null) parts.push(`Concurrency   ${rl.concurrency}`);
   if (rl.async_queue != null) parts.push(`Async Queue   ${humanizeNumber(rl.async_queue)} tasks`);

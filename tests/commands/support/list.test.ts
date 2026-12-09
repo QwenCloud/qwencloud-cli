@@ -10,7 +10,7 @@
  *   - Authentication failure handling
  *   - Business / gateway error routing
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { runCommand } from '../../helpers/run-command.js';
 import { makeMockApiClient } from '../../helpers/api-client.js';
 import type { ApiClient } from '../../../src/api/client.js';
@@ -39,11 +39,35 @@ vi.mock('../../../src/ui/render.js', () => ({
 const { supportListAction } = await import('../../../src/commands/support/list.js');
 
 const getClient = async () => holder.client as unknown;
+const originalInputIsTTY = process.stdin.isTTY;
+const originalOutputIsTTY = process.stdout.isTTY;
 
 beforeEach(() => {
   holder.client = makeMockApiClient();
   authHolder.ensureAuthenticated = () => ({});
   mockRenderInteractive.mockReset();
+  Object.defineProperty(process.stdin, 'isTTY', {
+    value: false,
+    writable: true,
+    configurable: true,
+  });
+  Object.defineProperty(process.stdout, 'isTTY', {
+    value: false,
+    writable: true,
+    configurable: true,
+  });
+});
+afterEach(() => {
+  Object.defineProperty(process.stdin, 'isTTY', {
+    value: originalInputIsTTY,
+    writable: true,
+    configurable: true,
+  });
+  Object.defineProperty(process.stdout, 'isTTY', {
+    value: originalOutputIsTTY,
+    writable: true,
+    configurable: true,
+  });
 });
 
 /**
@@ -369,8 +393,13 @@ describe('support list — error routing', () => {
 });
 
 describe('support list — table format rendering', () => {
-  it('calls renderInteractive when format=table and stdout is TTY', async () => {
+  it('calls renderInteractive when format=table and both streams are TTYs', async () => {
     Object.defineProperty(process.stdout, 'isTTY', {
+      value: true,
+      writable: true,
+      configurable: true,
+    });
+    Object.defineProperty(process.stdin, 'isTTY', {
       value: true,
       writable: true,
       configurable: true,
@@ -400,6 +429,22 @@ describe('support list — table format rendering', () => {
     expect(element.props.initialRows[0].id).toBe('130000001');
     expect(element.props.initialRows[0].title).toBe('Model inference timeout');
     expect(element.props.title).toBe('Support Tickets');
+  });
+
+  it('uses static ticket output when only stdout is a TTY', async () => {
+    Object.defineProperty(process.stdout, 'isTTY', {
+      value: true,
+      writable: true,
+      configurable: true,
+    });
+    holder.client = makeMockApiClient({
+      supportService: { listTickets: async () => SAMPLE_TICKETS },
+    } as unknown as Partial<ApiClient>);
+    const result = await runCommand(buildSupportList, ['support', 'list', '--format', 'table']);
+    expect(result.exitCode).toBeUndefined();
+    expect(mockRenderInteractive).not.toHaveBeenCalled();
+    expect(result.stdout).toContain('Model inference timeout');
+    expect(result.stdout).toContain('Billing inquiry');
   });
 
   it('does not call renderInteractive when ticket list is empty', async () => {

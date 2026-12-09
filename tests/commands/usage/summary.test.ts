@@ -127,7 +127,29 @@ describe('usage summary command (one-shot)', () => {
   });
 
   describe('date range', () => {
-    it('--from/--to passed through to API client', async () => {
+    it('rejects a reversed date range before querying usage', async () => {
+      const fetch = vi.spyOn(holder.client, 'getUsageSummary');
+      const result = await runCommand(buildSummary, [
+        'usage',
+        'summary',
+        '--from',
+        '2026-11-29',
+        '--to',
+        '2026-11-28',
+        '--format',
+        'json',
+      ]);
+
+      expect(result.exitCode).toBe(4);
+      expect(result.stdout).toBe('');
+      expect(JSON.parse(result.stderr).error.code).toBe('INVALID_RANGE');
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['2026-03-01', '2026-03-31'],
+      ['2026-11-15', '2026-11'],
+    ])('passes the date range %s to %s through to the API client', async (from, to) => {
       let captured: { from?: string; to?: string } = {};
       holder.client = makeMockApiClient({
         getUsageSummary: async (opts) => {
@@ -145,15 +167,14 @@ describe('usage summary command (one-shot)', () => {
         'usage',
         'summary',
         '--from',
-        '2026-03-01',
+        from,
         '--to',
-        '2026-03-31',
+        to,
         '--format',
         'json',
       ]);
       expect(r.exitCode).toBeUndefined();
-      expect(captured.from).toBe('2026-03-01');
-      expect(captured.to).toBe('2026-03-31');
+      expect(captured).toEqual({ from, to });
     });
   });
 

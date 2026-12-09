@@ -23,7 +23,9 @@ function makeMockApiClient(): MockApiClient {
 
 function makeCachedFetcher(): CachedFetcher {
   return {
-    getOrFetch: async <T>(_k: string, _t: number, fetcher: () => Promise<T>) => fetcher(),
+    getOrFetch: vi.fn(async <T>(_k: string, _t: number, fetcher: () => Promise<T>) =>
+      fetcher(),
+    ) as CachedFetcher['getOrFetch'] & ReturnType<typeof vi.fn>,
     invalidate: vi.fn(),
   };
 }

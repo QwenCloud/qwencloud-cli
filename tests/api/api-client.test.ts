@@ -59,6 +59,32 @@ afterEach(() => {
 // ────────────────────────────────────────────────────────────────────
 
 describe('ApiClient.callFlatApi — success paths', () => {
+  it('sends authenticated account progress through the custom form route and unwraps business data', async () => {
+    const data = { Success: true, ProgressDto: { Progress: 'ALL_COMPLETED' } };
+    activeMock = mockFetch({
+      'data/custom.json': (req: RecordedRequest) => {
+        expect(req.method).toBe('POST');
+        expect(req.headers['Authorization']).toBe('Bearer test-bearer-token-abc');
+        expect(req.headers['Content-Type']).toBe('application/x-www-form-urlencoded');
+        expect(JSON.parse(new URLSearchParams(req.body!).get('params')!)).toEqual({
+          RequestId: 'query-id',
+          LongLang: 'en_US',
+          CommodityCode: '',
+        });
+        return { code: '200', successResponse: true, data };
+      },
+    });
+    const { createApiClient } = await import('../../src/api/api-client.js');
+    const result = await createApiClient().callFlatApi({
+      product: 'occa-maas-account',
+      action: 'FindAccountCompleteProgress',
+      gatewayPath: '/data/custom.json',
+      params: { RequestId: 'query-id', LongLang: 'en_US', CommodityCode: '' },
+    });
+    expect(result).toEqual(data);
+    expect(activeMock.calls).toHaveLength(1);
+  });
+
   it('returns parsed data on a standard Type A success response', async () => {
     activeMock = mockFetch({
       'data/v2/api.json': (req: RecordedRequest) => {

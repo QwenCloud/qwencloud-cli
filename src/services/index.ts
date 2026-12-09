@@ -59,6 +59,9 @@ import { SubscriptionTokenPlanService } from './subscription-tokenplan-service.j
 import { TokenPlanListService } from './tokenplan-list-service.js';
 import { TokenPlanAddonsService } from './tokenplan-addons-service.js';
 import { SupportService } from './support-service.js';
+import { BenefitQuotaService } from './benefit-quota-service.js';
+import { BenefitSafemodeService } from './benefit-safemode-service.js';
+import { BenefitCouponService } from './benefit-coupon-service.js';
 
 import type { CachedFetcher } from '../types/cache.js';
 import type { ApiModelGroup, ApiModelItem, ConsumeSummaryLineItem } from '../types/api-models.js';
@@ -69,6 +72,9 @@ import type { Model, ModelDetail } from '../types/model.js';
 // ────────────────────────────────────────────────────────────────────
 
 export interface ServiceContainer {
+  benefitQuotaService: BenefitQuotaService;
+  benefitSafemodeService: BenefitSafemodeService;
+  benefitCouponService: BenefitCouponService;
   apiClient: ApiClient;
   authClient: AuthClient;
   cache: CachedFetcher;
@@ -191,8 +197,14 @@ export function createServices(options: CreateServicesOptions = {}): ServiceCont
   const tokenPlanListService = new TokenPlanListService(apiClient);
   const tokenPlanAddonsService = new TokenPlanAddonsService(apiClient);
   const supportService = new SupportService(apiClient);
+  const benefitQuotaService = new BenefitQuotaService(apiClient);
+  const benefitSafemodeService = new BenefitSafemodeService(apiClient, benefitQuotaService);
+  const benefitCouponService = new BenefitCouponService(apiClient);
 
   return {
+    benefitQuotaService,
+    benefitSafemodeService,
+    benefitCouponService,
     apiClient,
     authClient,
     cache,

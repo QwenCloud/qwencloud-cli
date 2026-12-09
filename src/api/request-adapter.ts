@@ -22,6 +22,7 @@ export type { RouteType } from '../types/api-routes.js';
 export interface AdapterOptions {
   product: string;
   action: string;
+  gatewayPath?: '/data/custom.json';
   version?: string;
   params?: Record<string, unknown>;
   gatewayApi?: string;
@@ -140,6 +141,29 @@ export function buildRequest(routeType: RouteType, opts: AdapterOptions): Adapte
         ![DEFAULT_REGION, 'cn-beijing'].includes(opts.region))
   ) {
     throw new GatewayShapeError('Unsupported API region');
+  }
+  if (opts.gatewayPath !== undefined) {
+    if (
+      opts.gatewayPath !== '/data/custom.json' ||
+      routeType !== 'A' ||
+      opts.product !== 'occa-maas-account' ||
+      opts.action !== 'FindAccountCompleteProgress' ||
+      opts.authOptional === true
+    )
+      throw new GatewayShapeError('Unsupported custom gateway request');
+    const query = new URLSearchParams({ product: opts.product, action: opts.action });
+    return {
+      url: `${API_ENDPOINT}${opts.gatewayPath}?${query}`,
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        product: opts.product,
+        action: opts.action,
+        region: DEFAULT_REGION,
+        params: JSON.stringify(opts.params ?? {}),
+      }).toString(),
+      authMode: 'required',
+      routeType,
+    };
   }
   const authMode = resolveAuthMode(opts);
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };

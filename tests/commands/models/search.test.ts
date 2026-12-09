@@ -2,6 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { runCommand } from '../../helpers/run-command.js';
 import { makeMockApiClient, makeModel } from '../../helpers/api-client.js';
 import type { ApiClient } from '../../../src/api/client.js';
+import {
+  renderInkForTest,
+  clearRenderedFrames,
+  renderedFrames,
+} from '../../helpers/ink-render-mock.js';
 
 const holder: { client: ApiClient } = { client: makeMockApiClient() };
 
@@ -15,9 +20,10 @@ vi.mock('../../../src/auth/credentials.js', () => ({
 // Spy on the interactive (TUI) renderer so we can assert it is NOT entered when
 // a JSON-only flag forces the format up to JSON.
 const mockRenderInteractive = vi.fn();
+const mockRenderStatic = vi.fn<typeof renderInkForTest>();
 vi.mock('../../../src/ui/render.js', () => ({
   renderInteractive: mockRenderInteractive,
-  renderWithInk: vi.fn(),
+  renderWithInk: mockRenderStatic,
   renderWithInkSync: vi.fn(),
 }));
 
@@ -41,25 +47,44 @@ const { modelsSearchAction } = await import('../../../src/commands/models/search
 const getClient = async () => holder.client as any;
 
 const originalIsTTY = process.stdout.isTTY;
+const originalInputIsTTY = process.stdin.isTTY;
 
 beforeEach(() => {
   holder.client = makeMockApiClient();
   mockRenderInteractive.mockReset();
+  mockRenderStatic.mockReset();
+  mockRenderStatic.mockImplementation(renderInkForTest);
+  clearRenderedFrames();
   mockPrintJSON.mockReset();
   mockPrintJSON.mockImplementation((data: unknown) => {
     // eslint-disable-next-line no-console
     console.log(JSON.stringify(data, null, 2));
   });
   Object.defineProperty(process.stdout, 'isTTY', { value: false, writable: true });
+  Object.defineProperty(process.stdin, 'isTTY', {
+    value: false,
+    writable: true,
+    configurable: true,
+  });
 });
 
 afterEach(() => {
   Object.defineProperty(process.stdout, 'isTTY', { value: originalIsTTY, writable: true });
+  Object.defineProperty(process.stdin, 'isTTY', {
+    value: originalInputIsTTY,
+    writable: true,
+    configurable: true,
+  });
 });
 
 /** Force the interactive (TTY) path so the auto-detected format is `table`. */
 function forceTTY() {
   Object.defineProperty(process.stdout, 'isTTY', { value: true, writable: true });
+  Object.defineProperty(process.stdin, 'isTTY', {
+    value: true,
+    writable: true,
+    configurable: true,
+  });
 }
 
 function setupCmd(program: any) {
@@ -269,5 +294,20 @@ describe('models search — JSON-only flag auto-promotion (TTY)', () => {
     expect(r.exitCode).toBeUndefined();
     expect(mockRenderInteractive).toHaveBeenCalledTimes(1);
     expect(mockPrintJSON).not.toHaveBeenCalled();
+  });
+
+  it('renders model results statically when only stdout is a TTY', async () => {
+    forceTTY();
+    Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
+    holder.client = makeMockApiClient({
+      searchModels: async () => ({ models: [makeModel({ id: 'qwen-output-only' })], total: 1 }),
+      fetchQuotasForModels: async (models) => models,
+    });
+    const result = await runCommand(setupCmd, ['models', 'search', 'qwen']);
+    expect(result.exitCode).toBeUndefined();
+    expect(mockRenderInteractive).not.toHaveBeenCalled();
+    expect(mockPrintJSON).not.toHaveBeenCalled();
+    expect(mockRenderStatic).toHaveBeenCalledTimes(1);
+    expect(renderedFrames.join('\n')).toContain('qwen-output-only');
   });
 });

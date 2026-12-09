@@ -166,8 +166,14 @@ describe('usage payg command (one-shot)', () => {
   // construction) gets executed.
   describe('Ink rendering (table mode)', () => {
     const originalIsTTY = process.stdout.isTTY;
+    const originalInputIsTTY = process.stdin.isTTY;
     beforeEach(() => {
       Object.defineProperty(process.stdout, 'isTTY', {
+        value: true,
+        writable: true,
+        configurable: true,
+      });
+      Object.defineProperty(process.stdin, 'isTTY', {
         value: true,
         writable: true,
         configurable: true,
@@ -176,6 +182,11 @@ describe('usage payg command (one-shot)', () => {
     afterEach(() => {
       Object.defineProperty(process.stdout, 'isTTY', {
         value: originalIsTTY,
+        writable: true,
+        configurable: true,
+      });
+      Object.defineProperty(process.stdin, 'isTTY', {
+        value: originalInputIsTTY,
         writable: true,
         configurable: true,
       });
@@ -245,6 +256,34 @@ describe('usage payg command (one-shot)', () => {
       expect(renderInteractiveSpy).toHaveBeenCalledTimes(1);
       const el = renderInteractiveSpy.mock.calls[0][0];
       expect(el.props.subtitle).toMatch(/1 models/);
+    });
+
+    it('uses static output when stdout is a TTY and stdin is a pipe', async () => {
+      Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
+      holder.client = makeMockApiClient({
+        getUsageSummary: async () => ({
+          period: { from: '2026-04-01', to: '2026-04-20' },
+          free_tier: [],
+          coding_plan: { subscribed: false },
+          token_plan: { subscribed: false },
+          pay_as_you_go: {
+            models: [
+              {
+                model_id: 'qwen-output-only',
+                usage: { tokens: 60000 },
+                cost: 0.42,
+                currency: 'USD',
+              },
+            ],
+            total: { cost: 0.42, currency: 'USD' },
+          },
+        }),
+      });
+      const result = await runCommand(buildPayg, ['usage', 'payg', '--format', 'table']);
+      expect(result.exitCode).toBeUndefined();
+      expect(renderInteractiveSpy).not.toHaveBeenCalled();
+      expect(result.stdout).toContain('qwen-output-only');
+      expect(result.stdout).toContain('Total');
     });
   });
 });

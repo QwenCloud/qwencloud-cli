@@ -507,21 +507,22 @@ describe('mapApiModelToModelDetail', () => {
     expect(d.metadata.snapshot).toBeUndefined();
   });
 
-  it('computes RPM/TPM from QpmInfo periods (not assuming per-minute)', () => {
+  it('computes RPM from ModelDefaultActual and keeps TPM from ModelDefault', () => {
     const item = makeApiItem({
       QpmInfo: {
         ModelDefault: {
           UsageLimitField: 'total_tokens',
-          CountLimit: 60, // 60 requests / 60 sec = 60 rpm
+          CountLimit: 60,
           Type: 'model-default',
-          UsageLimit: 1_000_000, // 1M / 60 sec * 60 = 1M tpm
+          UsageLimit: 1_000_000,
           CountLimitPeriod: 60,
           UsageLimitPeriod: 60,
         },
+        ModelDefaultActual: { CountLimit: 100, CountLimitPeriod: 10 },
       },
     });
     const d = mapApiModelToModelDetail(item, false);
-    expect(d.rate_limits).toEqual({ rpm: 60, tpm: 1_000_000 });
+    expect(d.rate_limits).toEqual({ rpm: 600, tpm: 1_000_000 });
   });
 
   it('omits TPM when UsageLimit is missing (TTS/ASR)', () => {
@@ -535,15 +536,16 @@ describe('mapApiModelToModelDetail', () => {
           CountLimitPeriod: 60,
           UsageLimitPeriod: 0,
         },
+        ModelDefaultActual: { CountLimit: 100, CountLimitPeriod: 0 },
       },
     });
     const d = mapApiModelToModelDetail(item, false);
-    expect(d.rate_limits).toEqual({ rpm: 100 });
+    expect(d.rate_limits).toEqual({ rpm: 6000 });
   });
 
-  it('returns rpm:0 when QpmInfo is missing', () => {
-    const d = mapApiModelToModelDetail(makeApiItem({ QpmInfo: undefined as any }), false);
-    expect(d.rate_limits).toEqual({ rpm: 0 });
+  it('omits RPM when QpmInfo is missing', () => {
+    const d = mapApiModelToModelDetail(makeApiItem({ QpmInfo: undefined }), false);
+    expect(d.rate_limits).toEqual({});
   });
 });
 

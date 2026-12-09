@@ -1,8 +1,8 @@
 /**
  * Unit tests for the `multilineInput` raw-mode reader's stdin lifecycle guard.
  *
- * Contract (BUG-7): renderInteractive already pauses + unrefs stdin so a
- * one-shot process can exit naturally once interaction completes. multilineInput
+ * renderInteractive already pauses and unrefs stdin, letting a one-shot
+ * process exit naturally once interaction completes. multilineInput
  * must therefore only RE-REF stdin (resume + ref) when running inside a REPL
  * (isReplMode() === true). In one-shot mode it must leave stdin released so the
  * event loop is not held open and the process exits on its own.
@@ -83,7 +83,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('multilineInput — stdin release guard (BUG-7)', () => {
+describe('multilineInput — stdin release guard', () => {
   it('resolves with the submitted text from the editor', async () => {
     renderHolder.submit = 'hello world';
     const result = await multilineInput({ title: 'Reply' });

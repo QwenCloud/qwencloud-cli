@@ -192,7 +192,7 @@ describe('buildSupportViewViewModel — role display mapping', () => {
   });
 });
 
-// ── BUG-8: email nickName masking in the view model ───────────────────────
+// ── Email nickName masking in the view model ──────────────────────────────
 //
 // The upstream UserName is frequently the user's email. The view model masks
 // any '@'-bearing nickName once, so the Ink / TEXT / JSON renderers inherit the

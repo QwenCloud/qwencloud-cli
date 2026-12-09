@@ -61,7 +61,6 @@ function pushCommandRow(lines: string[], indent: string, cmd: Command, maxLen: n
 export function formatHelp(cmd: Command): string {
   const lines: string[] = [];
   const indent = '  ';
-  const compact = usesCompactHelp(cmd);
   const helpWidth = resolveHelpWidth(cmd.createHelp());
 
   // --- Usage line ---
@@ -78,6 +77,7 @@ export function formatHelp(cmd: Command): string {
     }
     p = p.parent;
   }
+  const compact = usesCompactHelp(cmd) || cmd.name() === 'benefit' || ancestors.includes('benefit');
   const prefix = ancestors.length ? ancestors.join(' ') + ' ' : '';
   const visibleSubs = cmd.commands.filter((c) => !isHiddenCommand(c));
   const shouldGroupRootCommands = isRoot && visibleSubs.some((c) => getCommandHelpGroup(c));

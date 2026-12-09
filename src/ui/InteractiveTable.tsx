@@ -6,7 +6,8 @@ import { Section } from './Section.js';
 import { AltScreenContext } from './render.js';
 import { theme, colors } from './theme.js';
 import { useTerminalSize } from './useTerminalSize.js';
-import { truncateByDisplayWidth, wrapText } from './textWrap.js';
+import { truncateByDisplayWidth, visibleWidth, wrapText } from './textWrap.js';
+import { selectTableLayout, type TableData, type TableLineLayout } from './tableLayout.js';
 import { CliError } from '../utils/errors.js';
 
 export interface InteractiveTableProps {
@@ -25,7 +26,17 @@ export interface InteractiveTableProps {
   titleDivider?: string;
   subtitle?: string;
   /** Single informational line rendered directly under the title. */
-  note?: string;
+  note?: string | readonly string[];
+  noteBelowTable?: boolean;
+  /** Optional quota statistics and fixed header for responsive field layouts. */
+  summary?: TableData & { narrow?: TableData };
+  summaryLayout?: (table: TableData, width: number) => TableLineLayout | undefined;
+  pageLines?: (
+    rows: Record<string, string>[],
+    width: number,
+    page?: number,
+  ) => string[] | TableLineLayout | undefined;
+  fixedFooter?: boolean;
   /** Query scope, complete totals and diagnostics, preserved across pages. */
   contextLines?: string[];
   /** Per-page labels shown in status bar (e.g. period identifiers). */
@@ -85,6 +96,11 @@ export function InteractiveTable({
   titleDivider,
   subtitle,
   note,
+  noteBelowTable = false,
+  summary: supplementalSummary,
+  summaryLayout,
+  pageLines: renderDetailLines,
+  fixedFooter = false,
   contextLines,
   pageLabels,
   pageNote,
@@ -116,7 +132,14 @@ export function InteractiveTable({
     rows: hasInitialRows ? initialRows : [],
   });
   const { rows } = displayed;
-  const rowPageLines = renderPageLines?.(rows, innerWidth, displayed.page);
+  const detailWidth = innerWidth;
+  const pageDetail = renderDetailLines?.(rows, detailWidth, displayed.page);
+  const detailHeader = Array.isArray(pageDetail) ? [] : (pageDetail?.header ?? []);
+  const detailBody = Array.isArray(pageDetail) ? pageDetail : pageDetail?.lines;
+  const detailLines = fixedFooter
+    ? detailBody
+    : detailBody?.flatMap((line) => wrapText(line, detailWidth));
+  const rowPageLines = detailLines ?? renderPageLines?.(rows, innerWidth, displayed.page);
   const [loading, setLoading] = useState(!hasInitialRows);
   const [error, setError] = useState<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -127,6 +150,23 @@ export function InteractiveTable({
   // separator, footer status bar, scroll hint, and surrounding margin.
   const pending = loading || (!error && page !== displayed.page);
   const displayNote = pageNote ? pageNote(displayed.page) : note;
+  const heading = title && subtitle ? `${title}  ${theme.symbols.dot}  ${subtitle}` : title;
+  const headingLines =
+    fixedFooter && heading && visibleWidth(heading) >= innerWidth
+      ? wrapText(heading, innerWidth)
+      : undefined;
+  const summaryTable = supplementalSummary
+    ? selectTableLayout(supplementalSummary, innerWidth)
+    : undefined;
+  const summaryDetail = summaryTable && summaryLayout?.(summaryTable, innerWidth);
+  const summaryHeight = summaryDetail
+    ? summaryDetail.header.length + summaryDetail.lines.length + 1
+    : summaryTable?.rows.length
+      ? summaryTable.rows.length + 3
+      : 0;
+  const noteLines = (typeof displayNote === 'string' ? [displayNote] : (displayNote ?? []))
+    .filter(Boolean)
+    .flatMap((line) => (pageNote ? [line] : wrapText(line, innerWidth)));
   const context = contextLines?.flatMap((line) => wrapText(line, innerWidth)) ?? [];
   const totalPages = Math.ceil(totalItems / perPage);
   const summary = paginationSummary?.(displayed.page);
@@ -137,7 +177,7 @@ export function InteractiveTable({
   const totals = footerTotals?.(displayed.page, innerWidth) ?? [];
   const navigation = (scroll: boolean) =>
     [
-      displayed.page > 1 ? '← prev' : '',
+      totalPages > 0 && displayed.page > 1 ? '← prev' : '',
       displayed.page < totalPages ? 'next →' : '',
       scroll ? '↑/↓ scroll' : '',
       'q/↵ quit',
@@ -188,6 +228,16 @@ export function InteractiveTable({
   const summaryLines = requestedSummaryLines;
   const notes = scrollFooter ? [] : requestedNotes;
   const contentCount = pageLines?.length ?? rows.length;
+  const windowLabel = detailLines ? 'rows' : pageLines ? 'lines' : 'rows';
+  const pageLabel = pageLabels?.[displayed.page - 1] ?? '';
+  const pageInfo =
+    totalItems > 0
+      ? pageLabel
+        ? `${pageLabel}  Page ${displayed.page}/${totalPages}`
+        : `Page ${displayed.page}/${totalPages} (${totalItems} items)`
+      : pageLabel;
+  const fixedPage = (windowInfo: string) =>
+    wrapText([pageInfo, windowInfo.trim()].filter(Boolean).join('  '), innerWidth);
   const reservedContext = scrollContext ? 0 : context.length;
   const reservedNotes = notes.length;
   const simpleFooterRows = summaryLines.length + wrapText(navigation(false), innerWidth).length;
@@ -200,13 +250,31 @@ export function InteractiveTable({
       ? simpleFooterRows
       : summaryLines.length +
         wrapText(navigation(true), innerWidth).length +
-        wrapText(
-          `${pageLines ? 'lines' : 'rows'} ${contentCount}-${contentCount}/${contentCount}`,
-          innerWidth,
-        ).length
+        wrapText(`${windowLabel} ${contentCount}-${contentCount}/${contentCount}`, innerWidth)
+          .length
     : 1;
-  const RESERVED = baseReserved + reservedContext + reservedNotes + footerRows - 1;
-  const visibleRows = Math.max(1, termRows - RESERVED);
+  const supplementalRows =
+    summaryHeight +
+    detailHeader.length +
+    Math.max(0, noteLines.length - Number(Boolean(displayNote)));
+  const fixedLines =
+    1 +
+    (headingLines?.length ?? Number(Boolean(title))) +
+    (detailLines ? detailHeader.length : 2 + (footer ? 2 : 0)) +
+    summaryHeight +
+    noteLines.length +
+    Number(pending && rows.length > 0 && !error);
+  const fixedNeedsScroll =
+    contentCount >
+    termRows - fixedLines - fixedPage('').length - wrapText(navigation(false), innerWidth).length;
+  const reserved = fixedFooter
+    ? fixedLines +
+      fixedPage(
+        fixedNeedsScroll ? `${windowLabel} ${contentCount}-${contentCount}/${contentCount}` : '',
+      ).length +
+      wrapText(navigation(fixedNeedsScroll), innerWidth).length
+    : baseReserved + reservedContext + reservedNotes + footerRows - 1 + supplementalRows;
+  const visibleRows = Math.max(1, termRows - reserved);
   const maxOffset = Math.max(0, contentCount - visibleRows);
   // Use Map to cache already-loaded page data
   const pageCacheRef = useRef(new Map<number, Record<string, string>[]>());
@@ -312,7 +380,11 @@ export function InteractiveTable({
     }
 
     // Navigate: ← or 'p' for previous page (reset viewport to top of new page)
-    if ((input === 'p' || key.leftArrow) && (displayed.page > 1 || page !== displayed.page)) {
+    if (
+      (input === 'p' || key.leftArrow) &&
+      totalPages > 0 &&
+      (displayed.page > 1 || page !== displayed.page)
+    ) {
       const previousPage = Math.max(1, displayed.page - 1);
       if (page === previousPage) setLoadAttempt((attempt) => attempt + 1);
       setPage(previousPage);
@@ -346,7 +418,7 @@ export function InteractiveTable({
   // Status bar (used as Section footer)
   const scrollHint = canScroll ? '↑/↓ scroll' : '';
   const navHints = [
-    displayed.page > 1 ? '← prev' : '',
+    totalPages > 0 && displayed.page > 1 ? '← prev' : '',
     displayed.page < totalPages ? 'next →' : '',
     scrollHint,
     'q/↵ quit',
@@ -356,23 +428,21 @@ export function InteractiveTable({
 
   const sectionTitle = title ?? 'Models';
   const windowInfo = canScroll
-    ? `  ${pageLines ? 'lines' : 'rows'} ${safeOffset + 1}-${safeOffset + (visibleLines?.length ?? visibleData.length)}/${contentCount}`
+    ? `  ${windowLabel} ${safeOffset + 1}-${safeOffset + (visibleLines?.length ?? visibleData.length)}/${contentCount}`
     : '';
-  const pageLabel = pageLabels?.[displayed.page - 1] ?? '';
-  const pageInfo = pageLabel
-    ? `${pageLabel}  Page ${displayed.page}/${totalPages}`
-    : `Page ${displayed.page}/${totalPages} (${totalItems} items)`;
   const currentFooter = `${pageInfo}${windowInfo}  ${navHints}`;
   // Hard-truncate to the terminal width: a physically wrapped status line
   // desyncs Ink's logical-line-count frame erasure just like a wrapped row.
   const sectionFooter = truncateByDisplayWidth(currentFooter, innerWidth);
-  const completeFooter = summary
-    ? [
-        ...summaryLines,
-        ...(canScroll ? wrapText(windowInfo.trim(), innerWidth) : []),
-        ...wrapText(navigation(canScroll), innerWidth),
-      ]
-    : [sectionFooter];
+  const completeFooter = fixedFooter
+    ? [...fixedPage(windowInfo), ...wrapText(navigation(canScroll), innerWidth)]
+    : summary
+      ? [
+          ...summaryLines,
+          ...(canScroll ? wrapText(windowInfo.trim(), innerWidth) : []),
+          ...wrapText(navigation(canScroll), innerWidth),
+        ]
+      : [sectionFooter];
 
   const statisticsOverflow =
     (totals.length > 0 || Boolean(summary)) &&
@@ -381,14 +451,19 @@ export function InteractiveTable({
       completeFooter.length + totals.length + notes.length,
       decorationRows + (summary ? reservedContext : 0),
     );
+  const supplementalOverflow =
+    Boolean(onStaticFallback) &&
+    (fixedFooter || summaryHeight > 0 || noteBelowTable) &&
+    reserved >= termRows;
+  const needsStaticFallback = statisticsOverflow || supplementalOverflow;
   useEffect(() => {
-    if (!statisticsOverflow || signal?.aborted || staticFallbackRef.current) return;
+    if (!needsStaticFallback || signal?.aborted || staticFallbackRef.current) return;
     staticFallbackRef.current = true;
     onStaticFallback?.(displayed.page);
     exit();
-  }, [statisticsOverflow, displayed.page, onStaticFallback, signal, exit]);
+  }, [needsStaticFallback, displayed.page, onStaticFallback, signal, exit]);
 
-  if (statisticsOverflow) return null;
+  if (needsStaticFallback) return null;
 
   const safeMinHeight = inAltScreen
     ? Math.max(1, termRows - 1)
@@ -396,29 +471,66 @@ export function InteractiveTable({
       ? termRows
       : undefined;
 
+  const noteContent = noteLines.length > 0 && (
+    <Box paddingLeft={contentPadding} flexDirection="column">
+      {noteLines.map((line, index) => (
+        <Text key={index} color={colors.warning} wrap="truncate-end">
+          {line || ' '}
+        </Text>
+      ))}
+    </Box>
+  );
+  const supplemental = (
+    <>
+      {summaryTable && summaryTable.rows.length > 0 && (
+        <Box paddingLeft={contentPadding} marginBottom={1} flexDirection="column">
+          {summaryDetail ? (
+            [...summaryDetail.header, ...summaryDetail.lines].map((line, index) => (
+              <Text key={index} wrap="truncate-end">
+                {line || ' '}
+              </Text>
+            ))
+          ) : (
+            <Table
+              columns={summaryTable.columns}
+              data={summaryTable.rows}
+              paddingLeft={0}
+              truncate
+              maxTotalWidth={innerWidth}
+            />
+          )}
+        </Box>
+      )}
+      {!noteBelowTable && noteContent}
+    </>
+  );
+
   return (
     <Box flexDirection="column" width={frameWidth} minHeight={safeMinHeight}>
       {/* Title - dynamic render to avoid Static residue on resize */}
-      {title && (
-        <Section
-          title={sectionTitle}
-          subtitle={subtitle}
-          footer=""
-          maxWidth={frameWidth}
-          paddingLeft={contentPadding}
-          titleDivider={titleDivider}
-        >
-          <Box />
-        </Section>
-      )}
-
-      {displayNote && (
-        <Box paddingLeft={contentPadding}>
-          <Text color={colors.warning} wrap="truncate-end">
-            {displayNote}
-          </Text>
+      {headingLines ? (
+        <Box paddingLeft={contentPadding} flexDirection="column">
+          {headingLines.map((line, index) => (
+            <Text key={index} bold color={colors.brand} wrap="truncate-end">
+              {line || ' '}
+            </Text>
+          ))}
         </Box>
+      ) : (
+        title && (
+          <Section
+            title={sectionTitle}
+            subtitle={subtitle}
+            footer=""
+            maxWidth={frameWidth}
+            paddingLeft={contentPadding}
+            titleDivider={titleDivider}
+          >
+            <Box />
+          </Section>
+        )
       )}
+      {!fixedFooter && supplemental}
 
       {context.length > 0 && !scrollContext && (
         <Box paddingLeft={contentPadding} flexDirection="column">
@@ -445,7 +557,7 @@ export function InteractiveTable({
       ) : (
         <Box paddingLeft={contentPadding} flexDirection="column">
           {visibleLines ? (
-            visibleLines.map((line, index) => (
+            [...detailHeader, ...visibleLines].map((line, index) => (
               <Text key={index} wrap="truncate-end">
                 {line || ' '}
               </Text>
@@ -481,6 +593,8 @@ export function InteractiveTable({
           </Text>
         ))}
       </Box>
+      {fixedFooter && supplemental}
+      {noteBelowTable && noteContent}
     </Box>
   );
 }

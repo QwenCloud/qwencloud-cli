@@ -245,6 +245,7 @@ describe('ModelAdapter — model detail transformation', () => {
           CountLimitPeriod: 60,
           UsageLimitPeriod: 60,
         },
+        ModelDefaultActual: { CountLimit: 1000, CountLimitPeriod: 60 },
       },
     });
     const result = transformModelDetail(raw);

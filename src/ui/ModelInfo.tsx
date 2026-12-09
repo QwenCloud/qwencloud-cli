@@ -141,11 +141,13 @@ export function ModelInfoInk({ vm }: ModelInfoInkProps) {
       )}
 
       {/* Rate Limits */}
-      <CardSection title="Rate Limits" width={w}>
-        <CardLine width={w}>
-          <Text>{vm.rateLimits}</Text>
-        </CardLine>
-      </CardSection>
+      {vm.rateLimits && (
+        <CardSection title="Rate Limits" width={w}>
+          <CardLine width={w}>
+            <Text>{vm.rateLimits}</Text>
+          </CardLine>
+        </CardSection>
+      )}
 
       {/* Free Tier */}
       {vm.freeTier && (
@@ -370,7 +372,7 @@ function LlmPricing({
       </CardLine>,
     );
 
-    builtInTools.forEach((tool) => {
+    builtInTools.forEach((tool, index) => {
       const priceStr = tool.price === 'Free' ? theme.success(tool.price) : theme.accent(tool.price);
       const parts = [
         tool.name.padEnd(COL_TNAME),
@@ -378,7 +380,7 @@ function LlmPricing({
         theme.muted(tool.api),
       ];
       nodes.push(
-        <CardLine key={`tool-${tool.name}`} width={width}>
+        <CardLine key={`tool-${tool.name}-${tool.api}-${index}`} width={width}>
           <Text>{parts.join(COL_DIV)}</Text>
         </CardLine>,
       );

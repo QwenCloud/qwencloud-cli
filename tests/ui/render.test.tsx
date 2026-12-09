@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, afterEach, beforeEach, type MockInstance } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import type { MockInstance } from 'vitest';
 import React from 'react';
 import { Text, useApp } from 'ink';
 import { stripVTControlCharacters } from 'node:util';

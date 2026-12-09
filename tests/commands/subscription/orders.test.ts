@@ -5,10 +5,13 @@
  * 90-day window. Empty list path asserts a friendly message rather than a raw
  * empty JSON array in text mode.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { ReactElement } from 'react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { runCommand } from '../../helpers/run-command.js';
-import { renderInkForTest, clearRenderedFrames } from '../../helpers/ink-render-mock.js';
+import {
+  renderInkForTest,
+  clearRenderedFrames,
+  renderedFrames,
+} from '../../helpers/ink-render-mock.js';
 import type {
   SubscriptionOrdersResult,
   SubscriptionOrder,
@@ -20,8 +23,9 @@ const holder = {
     listOrders: vi.fn(),
   },
 };
-const { renderInteractiveSpy } = vi.hoisted(() => ({
-  renderInteractiveSpy: vi.fn<(el: ReactElement) => Promise<void>>(),
+const { renderInteractiveSpy, renderStaticSpy } = vi.hoisted(() => ({
+  renderInteractiveSpy: vi.fn<typeof renderInkForTest>(),
+  renderStaticSpy: vi.fn<typeof renderInkForTest>(),
 }));
 
 vi.mock('../../../src/services/index.js', () => ({
@@ -47,8 +51,9 @@ vi.mock('../../../src/auth/credentials.js', () => ({ ensureAuthenticated: () => 
 vi.mock('../../../src/ui/spinner.js', () => ({
   withSpinner: async (_l: string, fn: () => Promise<unknown>) => fn(),
 }));
-vi.mock('../../../src/ui/render.js', () => ({
-  renderWithInk: vi.fn(),
+vi.mock('../../../src/ui/render.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/ui/render.js')>()),
+  renderWithInk: renderStaticSpy,
   renderInteractive: renderInteractiveSpy,
   renderWithInkSync: vi.fn(),
 }));
@@ -57,6 +62,8 @@ const { subscriptionOrdersAction } = await import('../../../src/commands/subscri
 const { createClient } = await import('../../../src/api/client.js');
 
 const getClient = () => createClient();
+const originalInputIsTTY = process.stdin.isTTY;
+const originalOutputIsTTY = process.stdout.isTTY;
 
 function makeOrder(overrides: Partial<SubscriptionOrder> = {}): SubscriptionOrder {
   return {
@@ -89,7 +96,18 @@ beforeEach(() => {
   holder.subscriptionService.getStatus.mockReset();
   renderInteractiveSpy.mockReset();
   renderInteractiveSpy.mockImplementation(renderInkForTest);
+  renderStaticSpy.mockReset();
+  renderStaticSpy.mockImplementation(renderInkForTest);
   clearRenderedFrames();
+  Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
+  Object.defineProperty(process.stdout, 'isTTY', { value: false, configurable: true });
+});
+afterEach(() => {
+  Object.defineProperty(process.stdin, 'isTTY', { value: originalInputIsTTY, configurable: true });
+  Object.defineProperty(process.stdout, 'isTTY', {
+    value: originalOutputIsTTY,
+    configurable: true,
+  });
 });
 
 function buildOrders(program: import('commander').Command) {
@@ -105,6 +123,24 @@ function buildOrders(program: import('commander').Command) {
 }
 
 describe('subscription orders command', () => {
+  it.each([false, true])(
+    'uses the appropriate table renderer with stdin TTY=%s',
+    async (inputTTY) => {
+      Object.defineProperty(process.stdin, 'isTTY', { value: inputTTY, configurable: true });
+      Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
+      holder.subscriptionService.listOrders.mockResolvedValue(makeResult([makeOrder()], 1, 20, 21));
+      const result = await runCommand(buildOrders, ['subscription', 'orders', '--format', 'table']);
+      expect(result.exitCode).toBeUndefined();
+      if (inputTTY) {
+        expect(renderInteractiveSpy).toHaveBeenCalledTimes(1);
+        expect(renderStaticSpy).not.toHaveBeenCalled();
+      } else {
+        expect(renderInteractiveSpy).not.toHaveBeenCalled();
+        expect(renderStaticSpy).toHaveBeenCalledTimes(1);
+      }
+      expect(renderedFrames.join('\n')).toContain('ORD-A');
+    },
+  );
   it('JSON mode → emits orderId / orderType / orderTime / amount / status', async () => {
     holder.subscriptionService.listOrders.mockResolvedValue(makeResult([makeOrder()]));
     const r = await runCommand(buildOrders, ['subscription', 'orders', '--format', 'json']);

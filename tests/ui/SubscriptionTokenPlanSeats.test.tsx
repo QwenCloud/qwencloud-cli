@@ -11,6 +11,7 @@ import * as inkRenderer from '../../src/ui/render.js';
 import type { InteractiveTableProps } from '../../src/ui/InteractiveTable.js';
 import type {
   TokenPlanSeatsResult,
+  TokenPlanSeatsRow,
   TokenPlanSeatsViewModel,
 } from '../../src/types/tokenplan-subscription.js';
 import { buildTokenPlanSeatsViewModel } from '../../src/view-models/subscription/tokenplan-seats.js';
@@ -33,12 +34,12 @@ function buildBaseVm(overrides: Partial<TokenPlanSeatsViewModel> = {}): TokenPla
   };
 }
 
-const SAMPLE_ROW = {
+const SAMPLE_ROW: TokenPlanSeatsRow = {
   instanceCode: 'inst-001',
   seatId: 'seat-001',
   specType: 'pro',
   status: 'active',
-  statusColor: 'green' as const,
+  statusColor: 'green',
   memberId: 'mock-member',
   memberIdMasked: '138****5678',
   totalValue: '100,000.00',

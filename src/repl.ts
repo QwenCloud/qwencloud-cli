@@ -14,6 +14,10 @@ import {
 import { interruptActiveCommand } from './utils/command-interrupt.js';
 import { setReplMode } from './utils/runtime-mode.js';
 import { setActivePromptInterface, clearActivePromptInterface } from './utils/confirm.js';
+import {
+  setActiveBenefitPromptInterface,
+  clearActiveBenefitPromptInterface,
+} from './commands/benefit/confirm.js';
 import chalk from 'chalk';
 import { theme, colors } from './ui/theme.js';
 
@@ -92,6 +96,9 @@ export async function startRepl(): Promise<void> {
   // Route in-command confirmation prompts through this interface so the
   // answer is consumed by the prompt callback instead of the line handler.
   setActivePromptInterface(rl);
+  setActiveBenefitPromptInterface(rl, () => {
+    replClosed = true;
+  });
 
   // ── Ghost text (inline suggestion) ─────────────────────────────────────────
   let ghostSuffix = '';
@@ -150,6 +157,7 @@ export async function startRepl(): Promise<void> {
       if (ctrlCTimer) clearTimeout(ctrlCTimer);
       console.log('');
       clearActivePromptInterface();
+      clearActiveBenefitPromptInterface();
       realExit(0);
     }
   });
@@ -162,6 +170,7 @@ export async function startRepl(): Promise<void> {
     if (executingCommand) return;
     replClosed = true;
     clearActivePromptInterface();
+    clearActiveBenefitPromptInterface();
     realExit(0);
   });
 

@@ -69,7 +69,7 @@ export function registerUsageCommands(program: Command, getClient: ClientFactory
 
   const freeTierCmd = usage
     .command('free-tier')
-    .description('Browse all free tier models with quota status')
+    .description('Legacy quota view; use benefit free-tier for current account benefits')
     .option('--from <date>', 'Start date (YYYY-MM-DD)')
     .option('--to <date>', 'End date (YYYY-MM-DD)')
     .option(
@@ -79,6 +79,11 @@ export function registerUsageCommands(program: Command, getClient: ClientFactory
     .option('--format <fmt>', 'Output format: table, json, text (default: auto)');
 
   freeTierCmd.action(usageFreeTierAction(freeTierCmd, getClient));
+
+  setLongDescription(
+    freeTierCmd,
+    `Browse all free tier models with quota status\n\n  Note: This command is deprecated. Use ${formatCmd('benefit free-tier')} instead.`,
+  );
 
   addExamples(freeTierCmd, [
     formatCmd('usage free-tier'),

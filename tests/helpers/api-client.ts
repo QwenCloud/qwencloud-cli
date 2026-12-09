@@ -8,6 +8,9 @@
  *     listModels: async () => ({ models: [{ id: 'qwen3.6-plus', ... }], total: 1 }),
  *   });
  */
+import type { BenefitQuotaService } from '../../src/services/benefit-quota-service.js';
+import type { BenefitSafemodeService } from '../../src/services/benefit-safemode-service.js';
+import type { BenefitCouponService } from '../../src/services/benefit-coupon-service.js';
 import type { ApiClient } from '../../src/api/client.js';
 import type { Model } from '../../src/types/model.js';
 import type { WorkspaceService } from '../../src/services/workspace-service.js';
@@ -65,6 +68,9 @@ export function makeMockApiClient(overrides: Partial<ApiClient> = {}): ApiClient
   };
 
   const defaults: ApiClient = {
+    benefitQuotaService: {} as unknown as BenefitQuotaService,
+    benefitSafemodeService: {} as unknown as BenefitSafemodeService,
+    benefitCouponService: {} as unknown as BenefitCouponService,
     listModels: async () => ({ models: [], total: 0 }),
     getModel: async (id: string) => {
       throw new Error(`Model '${id}' not found`);
@@ -137,6 +143,7 @@ export function makeMockApiClient(overrides: Partial<ApiClient> = {}): ApiClient
     listWorkspaces: async () => emptyWorkspaces,
     getWorkspaceLimit: async () => emptyWorkspaceLimit,
 
+    getPaymentMethods: async () => ({ items: [], diagnostics: [] }),
     getUsageLimit: async () => emptyUsageLimit as never,
     getConsumeBreakdown: async () => emptyConsumeBreakdown as never,
     getConsumeBreakdownByPeriods: async () =>
@@ -151,7 +158,6 @@ export function makeMockApiClient(overrides: Partial<ApiClient> = {}): ApiClient
     getSettleBillSummary: async () => emptySettleBillSummary as never,
     getSubscriptionStatus: async () => emptySubscriptionStatus as never,
     listSubscriptionOrders: async () => emptySubscriptionOrders as never,
-    getPaymentMethods: async () => ({ items: [] }),
     getBillingOverview: async (opts) => ({ period: { from: opts.from, to: opts.to }, cycles: [] }),
     getBillingTotalDue: async () => ({ balances: [] }),
     getBillingPaygBreakdown: async (opts) => ({

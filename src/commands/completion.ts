@@ -3,6 +3,7 @@ import { existsSync, readFileSync, appendFileSync, mkdirSync } from 'fs';
 import { homedir } from 'os';
 import { join, dirname } from 'path';
 import { theme } from '../ui/theme.js';
+import { benefitShellBlock, benefitFishCompletion } from './benefit/completion.js';
 
 type ShellType = 'zsh' | 'bash' | 'fish';
 
@@ -77,6 +78,8 @@ _qwencloud() {
     (( CURRENT -= prefixIndex - 2 ))
   fi
   local cur="\${words[-1]}" prev="\${words[-2]}"
+  local cmd="\${words[2]}"
+  ${benefitShellBlock('zsh')}
   local fixtureEdition='' token expectEdition=0
   for token in "\${words[@]}"; do
     if (( expectEdition )); then fixtureEdition="$token"; expectEdition=0; fi
@@ -113,6 +116,7 @@ _qwencloud() {
   local -a top_commands
   top_commands=(
     'auth:Manage authentication'
+    'benefit:View and manage account benefits'
     'chat:Chat completions with Qwen models'
     'image:Image generation and editing'
     'video:Video generation and editing'
@@ -139,8 +143,6 @@ _qwencloud() {
   fi
 
   # ── Subcommand dispatch ───────────────────────────────────────────────────
-  local cmd="\${words[2]}"
-
   case "$cmd" in
     auth)
       if (( CURRENT == 3 )); then
@@ -644,6 +646,7 @@ function generateBashCompletion(): string {
   if [[ "$prev" == = && "\${COMP_WORDS[COMP_CWORD-2]}" == --format ]]; then prev=--format; fi
   cmd="\${COMP_WORDS[1]}"
   sub="\${COMP_WORDS[2]}"
+  ${benefitShellBlock('bash')}
   local fixtureEdition='' token expectEdition=0
   for token in "\${COMP_WORDS[@]}"; do
     if [ "$expectEdition" -eq 1 ] && [[ "$token" != = ]]; then fixtureEdition="$token"; expectEdition=0; fi
@@ -822,7 +825,7 @@ function generateBashCompletion(): string {
 
   # ── Top-level command completions ─────────────────────────────────────────
   if [ "$COMP_CWORD" -eq 1 ]; then
-    COMPREPLY=( $(compgen -W "auth chat image video audio task billing completion config docs doctor models subscription support usage version workspace update -h --help" -- "$cur") )
+    COMPREPLY=( $(compgen -W "auth benefit chat image video audio task billing completion config docs doctor models subscription support usage version workspace update -h --help" -- "$cur") )
   fi
 }
 
@@ -835,6 +838,7 @@ function generateFishCompletion(): string {
   // guard and the offered completions can never drift apart.
   const topCommands = [
     'auth',
+    'benefit',
     'chat',
     'image',
     'video',
@@ -855,6 +859,7 @@ function generateFishCompletion(): string {
   ];
   const topGuard = `not __fish_seen_subcommand_from ${topCommands.join(' ')}`;
   return `# QwenCloud CLI completions for fish
+${benefitFishCompletion()}
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 function __qwencloud_seen_cmd

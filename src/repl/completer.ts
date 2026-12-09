@@ -8,12 +8,19 @@
 
 import chalk from 'chalk';
 import { didYouMean } from '../utils/strings.js';
+import {
+  benefitCommandIndex,
+  benefitCompletion,
+  BENEFIT_CHILDREN,
+  BENEFIT_FLAGS,
+} from '../commands/benefit/metadata.js';
 
 // ── Command tree ──────────────────────────────────────────────────────
 
 export const TOP_COMMANDS = [
   'auth',
   'billing',
+  'benefit',
   'clear',
   'chat',
   'completion',
@@ -35,6 +42,7 @@ export const TOP_COMMANDS = [
 ];
 
 export const SUBCOMMANDS: Record<string, string[]> = {
+  ...BENEFIT_CHILDREN,
   auth: ['login', 'logout', 'status'],
   models: ['list', 'info', 'search'],
   chat: ['create'],
@@ -65,6 +73,7 @@ export const SUBCOMMANDS: Record<string, string[]> = {
 
 /** Available flags per "cmd subcmd". */
 export const COMMAND_FLAGS: Record<string, string[]> = {
+  ...BENEFIT_FLAGS,
   'models list': [
     '--input',
     '--output',
@@ -329,11 +338,21 @@ export function fuzzyFilter(candidates: string[], partial: string): string[] {
 
 // ── Tab completer ─────────────────────────────────────────────────────
 
+function completeBenefitLine(line: string) {
+  const tokens = line.trim().split(/\s+/);
+  const endsWithSpace = /\s$/.test(line);
+  const root = benefitCommandIndex(tokens);
+  if (root >= 0 && (endsWithSpace || root < tokens.length - 1))
+    return benefitCompletion(tokens, endsWithSpace);
+}
+
 /**
  * readline completer: returns [completions, substringToReplace].
  * Supports: top-level commands → subcommands → flag names → flag values.
  */
 export function tabCompleter(line: string): [string[], string] {
+  const benefit = completeBenefitLine(line);
+  if (benefit) return [fuzzyFilter(benefit.candidates, benefit.partial), benefit.partial];
   const trimmed = line.trimStart();
   const endsWithSpace = /\s$/.test(line);
   const tokens = trimmed.trimEnd() ? trimmed.trimEnd().split(/\s+/) : [];
@@ -371,6 +390,13 @@ export function tabCompleter(line: string): [string[], string] {
  * Returns '' when no clear single completion exists.
  */
 export function getGhostSuffix(line: string): string {
+  const benefit = completeBenefitLine(line);
+  if (benefit) {
+    if (!benefit.partial) return '';
+    const candidates = benefit.candidates.filter((v) => v.startsWith(benefit.partial));
+    if (candidates.length === 1) return candidates[0].slice(benefit.partial.length);
+    return '';
+  }
   const trimmed = line.trimStart();
   const tokens = trimmed ? trimmed.split(/\s+/) : [];
   const endsWithSpace = /\s$/.test(line);

@@ -95,6 +95,41 @@ describe('flattenParams', () => {
   });
 });
 
+describe('account progress custom request', () => {
+  const options: AdapterOptions = {
+    product: 'occa-maas-account',
+    action: 'FindAccountCompleteProgress',
+    gatewayPath: '/data/custom.json',
+    params: { RequestId: 'query-id', LongLang: 'en_US', CommodityCode: '' },
+  };
+
+  it('uses the authenticated form gateway and retains the parameter types', () => {
+    const request = buildRequest('A', options);
+    const url = new URL(request.url);
+    expect(url.pathname).toBe('/data/custom.json');
+    expect(url.searchParams.get('product')).toBe(options.product);
+    expect(url.searchParams.get('action')).toBe(options.action);
+    expect(request.headers['Content-Type']).toBe('application/x-www-form-urlencoded');
+    expect(request.authMode).toBe('required');
+    const form = new URLSearchParams(request.body);
+    expect(form.get('region')).toBe('ap-southeast-1');
+    expect(form.get('product')).toBe(options.product);
+    expect(JSON.parse(form.get('params')!)).toEqual(options.params);
+    expect(form.has('sec_token')).toBe(false);
+  });
+
+  it.each([{ product: 'other' }, { action: 'OtherAction' }, { authOptional: true }])(
+    'rejects custom routing outside the authenticated read capability %j',
+    (override) => {
+      expect(() => buildRequest('A', { ...options, ...override })).toThrow(GatewayShapeError);
+    },
+  );
+
+  it('rejects envelope requests through the custom route', () => {
+    expect(() => buildRequest('B', options)).toThrow(GatewayShapeError);
+  });
+});
+
 // ────────────────────────────────────────────────────────────────────
 // buildRequest — Type A (flat params)
 // ────────────────────────────────────────────────────────────────────

@@ -44,8 +44,7 @@ describe('BillingLimit (rendered)', () => {
 
   it('renders em-dash for missing optional fields', () => {
     const vm = buildBillingLimitViewModel(
-      // @ts-expect-error Exercise malformed upstream optional values at runtime.
-      makeLimit({ alertThreshold: null, receivers: [] }),
+      makeLimit({ alertThreshold: null, receivers: [] } as unknown as Partial<UsageLimit>),
       ctx,
     );
     const out = frame(<BillingLimitInk vm={vm} />);

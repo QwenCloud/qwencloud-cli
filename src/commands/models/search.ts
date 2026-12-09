@@ -117,7 +117,7 @@ export async function modelsSearchAction(
     }
 
     // Interactive mode: TTY + table format (--page sets initial page)
-    const isInteractive = !!(process.stdout.isTTY && format !== 'text');
+    const isInteractive = !!(process.stdin.isTTY && process.stdout.isTTY && format !== 'text');
 
     if (isInteractive) {
       const loadPage = async (pageNum: number): Promise<Record<string, string>[]> => {

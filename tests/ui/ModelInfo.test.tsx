@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render } from 'ink-testing-library';
 import stripAnsi from 'strip-ansi';
 import { ModelInfoInk } from '../../src/ui/ModelInfo.js';
@@ -37,6 +37,13 @@ afterEach(() => {
 
 describe('ModelInfoInk', () => {
   it('renders LLM model: header, metadata, modality, pricing table headers', () => {
+    const builtInTools = [
+      { name: 'web_search', price: '$10.00 / 1K calls', api: 'Responses API' },
+      { name: 'web_search', price: '$10.00 / 1K calls', api: 'Chat API' },
+      { name: 'web_search', price: '$5.00 / 1K calls', api: 'Responses API' },
+      // Distinct raw units can format to the same display row.
+      { name: 'web_search', price: '$10.00 / 1K calls', api: 'Responses API' },
+    ];
     const vm: ModelDetailViewModel = {
       id: 'qwen3.6-plus',
       description: 'A flagship LLM.',
@@ -49,13 +56,16 @@ describe('ModelInfoInk', () => {
         { cells: { label: '0-128k', input: '$0.50/1M', output: '$3.00/1M' } },
         { cells: { label: '128k-1M', input: '$2.00/1M', output: '$6.00/1M' } },
       ],
-      builtInTools: [{ name: 'web_search', price: '$10.00 / 1K calls', api: 'Responses API' }],
+      builtInTools,
       context: { window: '1M tok', maxInput: '991.8K tok', maxOutput: '65.5K tok' },
       rateLimits: 'RPM   15K          TPM   5M',
       metadata: baseMetadata(),
     };
 
+    const consoleError = vi.spyOn(console, 'error');
     const out = frame(<ModelInfoInk vm={vm} />);
+    const errors = consoleError.mock.calls.map(([message]) => String(message));
+    consoleError.mockRestore();
 
     // Card title (model id)
     expect(out).toContain('qwen3.6-plus');
@@ -73,7 +83,13 @@ describe('ModelInfoInk', () => {
     expect(out).toContain('Output');
     // Built-in tools subsection
     expect(out).toContain('Built-in Tools');
-    expect(out).toContain('web_search');
+    const toolRows = out.split('\n').filter((line) => line.includes('web_search'));
+    expect(toolRows).toHaveLength(builtInTools.length);
+    for (const [index, tool] of builtInTools.entries()) {
+      expect(toolRows[index]).toContain(tool.api);
+      expect(toolRows[index]).toContain(tool.price);
+    }
+    expect(errors.join('\n')).not.toMatch(/same key|unique "key"/);
     // Description text
     expect(out).toContain('A flagship LLM.');
   });

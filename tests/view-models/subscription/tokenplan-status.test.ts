@@ -1,61 +1,9 @@
+import type { SubscriptionDiagnostic as TokenPlanDiagnostic } from '../../../src/types/subscription.js';
+import type { TokenPlanStatusResult } from '../../../src/types/tokenplan-subscription.js';
 /** View-model unit tests for subscription tokenplan status. */
 import { describe, it, expect } from 'vitest';
 
 // Type stubs
-
-interface SeatGroup {
-  specType: string;
-  seats: number;
-  assigned: number;
-  totalValue: string;
-  surplusValue: string;
-  unit: string;
-  nextCycleFlushTime: string;
-}
-
-interface SeatTotal {
-  seats: number;
-  totalValue: string;
-  surplusValue: string;
-  unit: string;
-}
-
-interface SeatSummary {
-  groups: SeatGroup[];
-  total: SeatTotal;
-}
-
-interface TokenPlanPeriod {
-  start: string;
-  end: string;
-  remainingDays: number;
-}
-
-interface AutoRenew {
-  enabled: boolean;
-  period: number;
-  periodUnit: string;
-}
-
-interface Renewable {
-  canRenew: boolean;
-  interceptCode: string;
-}
-
-interface TokenPlanDiagnostic {
-  api: string;
-  errorCode: string;
-  errorMessage: string;
-}
-
-interface TokenPlanStatusResult {
-  product: string;
-  period: TokenPlanPeriod | null;
-  autoRenew: AutoRenew | null;
-  renewable: Renewable | null;
-  seatSummary: SeatSummary | null;
-  diagnostics: TokenPlanDiagnostic[];
-}
 
 // ────────────────────────────────────────────────────────────────────
 // Factories

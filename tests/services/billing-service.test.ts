@@ -13,9 +13,14 @@ import {
 } from '../../src/services/billing-service.js';
 import type { ApiClient } from '../../src/api/api-client.js';
 
-function makeCachedFetcher(): CachedFetcher {
+function makeCachedFetcher(): CachedFetcher & {
+  getOrFetch: ReturnType<typeof vi.fn>;
+  invalidate: ReturnType<typeof vi.fn>;
+} {
   return {
-    getOrFetch: async <T>(_key: string, _ttl: number, fetcher: () => Promise<T>) => fetcher(),
+    getOrFetch: vi.fn(async <T>(_key: string, _ttl: number, fetcher: () => Promise<T>) =>
+      fetcher(),
+    ) as CachedFetcher['getOrFetch'] & ReturnType<typeof vi.fn>,
     invalidate: vi.fn(),
   };
 }
@@ -477,10 +482,11 @@ describe('BillingService — PAYG aggregation (getPaygSummary)', () => {
     expect(result.total.cost).toBe(0);
   });
 
-  it('handles undefined Data from API', async () => {
+  it('rejects missing Data rather than describing a malformed response as empty usage', async () => {
     apiClient.callFlatApi.mockResolvedValue({});
-    const result = await service.getPaygSummary({ from: '2026-05-01', to: '2026-05-31' });
-    expect(result.models).toEqual([]);
+    await expect(
+      service.getPaygSummary({ from: '2026-05-01', to: '2026-05-31' }),
+    ).rejects.toMatchObject({ code: 'BILLING_RESPONSE_INVALID', exitCode: 1 });
   });
 });
 

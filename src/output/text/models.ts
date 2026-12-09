@@ -132,10 +132,11 @@ export function renderTextModelDetail(vm: ModelDetailViewModel): void {
     lines.push('');
   }
 
-  // Rate Limits
-  lines.push('  ── Rate Limits ──');
-  lines.push(`  ${vm.rateLimits}`);
-  lines.push('');
+  if (vm.rateLimits) {
+    lines.push('  ── Rate Limits ──');
+    lines.push(`  ${vm.rateLimits}`);
+    lines.push('');
+  }
 
   // Free Tier
   if (vm.freeTier) {

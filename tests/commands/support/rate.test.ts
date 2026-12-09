@@ -32,8 +32,8 @@ const authHolder: { ensureAuthenticated: () => unknown } = {
 };
 
 // Scripts the interactive surfaces rendered by `support rate`:
-//   • elements exposing onSubmit  → the comment editor (multilineInput/TextArea
-//     after BUG-2). Resolved with `comment` (a string) or cancelled (onCancel).
+//   • elements exposing onSubmit  → the comment editor (multilineInput/TextArea).
+//     Resolved with `comment` (a string) or cancelled (onCancel).
 //   • elements exposing onSelect  → a selector. RatingSelector's onSelect takes
 //     a number and TagSelector's takes a string[]; they are dispatched in
 //     encounter order (first selector = rating, the rest = tags).
@@ -218,7 +218,7 @@ describe('support rate — non-interactive submission', () => {
     expect(tags).toBeUndefined();
     // metadata must contain only the wire-level snapshot fields — every
     // three-state decision field (editable/hasCard/alreadyRated/satisfaction)
-    // must be stripped before forwarding to rateTicket (G2).
+    // must be stripped before forwarding to rateTicket.
     expect(metadata).toEqual({
       schemaId: 1001,
       bizType: 'ticket_satisfaction',
@@ -801,7 +801,7 @@ describe('support rate — additional validation cases', () => {
   });
 });
 
-// ── BUG-1: pre-submission three-state branching ──────────────────────────
+// ── Pre-submission three-state branching ─────────────────────────────────
 //
 // getTicket existence guard runs first (unchanged). After it, getAssessmentCard
 // classifies the ticket into one of three buckets and the command short-circuits
@@ -811,7 +811,7 @@ describe('support rate — additional validation cases', () => {
 //   • hasCard && !editable && !alreadyRated → exit 4, "not available for rating"
 // Only an editable card proceeds into the submission flow.
 
-describe('support rate — already-rated short-circuit (BUG-1)', () => {
+describe('support rate — already-rated short-circuit', () => {
   it('returns exit 0 with a friendly info line and does NOT call rateTicket (text)', async () => {
     const rateSpy = vi.fn<SupportService['rateTicket']>(async () => makeRateResponse(5));
     holder.client = makeMockApiClient({
@@ -898,7 +898,7 @@ describe('support rate — already-rated short-circuit (BUG-1)', () => {
   });
 });
 
-describe('support rate — not-awaiting-rating guard (BUG-1)', () => {
+describe('support rate — not-awaiting-rating guard', () => {
   it('rejects a not-yet-closed ticket (no card) with exit 4 and "not awaiting rating"', async () => {
     const rateSpy = vi.fn<SupportService['rateTicket']>(async () => makeRateResponse(4));
     holder.client = makeMockApiClient({
@@ -928,7 +928,7 @@ describe('support rate — not-awaiting-rating guard (BUG-1)', () => {
   });
 });
 
-describe('support rate — ticket-not-found precedes card classification (BUG-1)', () => {
+describe('support rate — ticket-not-found precedes card classification', () => {
   it('keeps the getTicket not-found guard ahead of getAssessmentCard', async () => {
     const cardSpy = vi.fn(async () => makeNoCard());
     const rateSpy = vi.fn<SupportService['rateTicket']>(async () => makeRateResponse(4));
@@ -957,7 +957,7 @@ describe('support rate — ticket-not-found precedes card classification (BUG-1)
   });
 });
 
-describe('support rate — editable card proceeds to submission (BUG-1)', () => {
+describe('support rate — editable card proceeds to submission', () => {
   it('submits normally when the card is editable (rateTicket called with rating)', async () => {
     const rateSpy = vi.fn<SupportService['rateTicket']>(async () => makeRateResponse(4));
     holder.client = makeMockApiClient({
@@ -1019,7 +1019,7 @@ describe('support rate — comment boundary', () => {
   });
 });
 
-// ── BUG-2: interactive comment via raw-mode editor (multilineInput) ───────
+// ── Interactive comment via raw-mode editor (multilineInput) ─────────────
 //
 // In full interactive mode (no --rating, no --comment) the comment is read
 // through the raw-mode TextArea editor (multilineInput), not canonical
@@ -1030,7 +1030,7 @@ describe('support rate — comment boundary', () => {
 // renderInteractive mock (interactiveHolder.comment). The truncation logic
 // under test lives in the command and is NOT mocked.
 
-describe('support rate — interactive comment truncation (BUG-2)', () => {
+describe('support rate — interactive comment truncation', () => {
   function ratableClient(rateSpy: ReturnType<typeof vi.fn>): Partial<ApiClient> {
     return {
       supportService: {

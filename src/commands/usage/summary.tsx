@@ -4,9 +4,10 @@ import { Box, Text } from 'ink';
 import type { ClientFactory, UsageSummaryOptions } from '../../api/client.js';
 import type { ResolvedFormat } from '../../types/config.js';
 import { resolveFormatFromCommand, outputJSON } from '../../output/format.js';
+import { benefitNote } from './benefit-note.js';
 import { renderTextUsageSummary } from '../../output/text/usage.js';
-import { resolveDateRange } from '../../utils/date.js';
-import { handleError } from '../../utils/errors.js';
+import { normalizeToFullDate, resolveDateRange } from '../../utils/date.js';
+import { handleError, invalidDateRangeError } from '../../utils/errors.js';
 import { getEffectiveConfig } from '../../config/manager.js';
 import { ensureAuthenticated } from '../../auth/credentials.js';
 import {
@@ -39,6 +40,11 @@ export function usageSummaryAction(
         to: options.to,
         period: options.period,
       });
+      const queryFrom = normalizeToFullDate(dateRange.from, 'start');
+      const queryTo = normalizeToFullDate(dateRange.to, 'end');
+      if (Date.parse(queryFrom) > Date.parse(queryTo)) {
+        throw invalidDateRangeError(dateRange.from, dateRange.to);
+      }
 
       const client = await getClient();
       const summaryOpts: UsageSummaryOptions = {
@@ -52,11 +58,12 @@ export function usageSummaryAction(
       );
 
       if (format === 'json') {
-        outputJSON(data);
+        outputJSON({ ...data, note: benefitNote() });
         return;
       }
 
       const vm = buildUsageSummaryViewModel(data);
+      console.log(benefitNote());
 
       if (format === 'text') {
         renderTextUsageSummary(vm);

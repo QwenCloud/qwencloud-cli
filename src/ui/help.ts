@@ -54,7 +54,14 @@ export function formatHelpEntry(
       ...formatHelpParagraph(description, `${leadingIndent}${nameIndent}  `, helpWidth),
     ];
   }
-  const descriptionLines = wrapText(description, Math.max(1, helpWidth - descriptionColumn));
+  const descriptionWidth = Math.max(1, helpWidth - descriptionColumn);
+  const descriptionLines = description.split('\n').flatMap((line) => {
+    const sourceIndent = /^ */.exec(line)?.[0] ?? '';
+    const indent = sourceIndent.slice(0, descriptionWidth - 1);
+    return wrapText(line.slice(sourceIndent.length), descriptionWidth - indent.length).map(
+      (wrapped) => (wrapped ? indent + wrapped : ''),
+    );
+  });
   return descriptionLines.map((line, index) =>
     index === 0
       ? `${leadingIndent}${styleName(paddedName)}${line}`
