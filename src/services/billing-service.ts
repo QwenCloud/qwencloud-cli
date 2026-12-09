@@ -22,7 +22,6 @@ import type {
   UsageLimit,
   ConsumeBreakdown,
   ConsumeBreakdownByPeriods,
-  ConsumeBreakdownDto,
   ConsumeBreakdownOptions,
   ConsumeBreakdownPeriodSlice,
   ConsumeBreakdownRow,
@@ -50,6 +49,7 @@ import {
 import { site } from '../site.js';
 import { sumDecimalAmounts } from '../utils/decimal-amount.js';
 import { normalizeToFullDate } from '../utils/date.js';
+import { CliError } from '../utils/errors.js';
 import { getBillingOverview, getBillingTotalDue } from './billing-account.js';
 import { getBillingApiKeyFilterOptions, getPaygBreakdown } from './billing-payg-service.js';
 import { getBillingFilterOptions } from './billing-filter-options.js';
@@ -63,7 +63,44 @@ import type {
 
 const API_PRODUCT_BSS = 'BssOpenAPI-V3';
 const API_ACTION_CONSUME_SUMMARY = 'MaasListConsumeSummary';
+const API_ACTION_COST_ANALYSIS = 'MaasDescribeCostAnalysis';
 const BREAKDOWN_CACHE_TTL_MS = 10 * 60 * 1000;
+
+function billingResponseInvalid(action: string): CliError {
+  return new CliError({
+    code: 'BILLING_RESPONSE_INVALID',
+    message: `${action} returned invalid billing data. Please retry later.`,
+    exitCode: 1,
+  });
+}
+function billingResponseObject(value: unknown, action: string): Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
+    throw billingResponseInvalid(action);
+  return value as Record<string, unknown>;
+}
+function isBillingRows(value: unknown): value is Record<string, unknown>[] {
+  return (
+    Array.isArray(value) &&
+    value.every((item) => item !== null && typeof item === 'object' && !Array.isArray(item))
+  );
+}
+
+/** Validate collections used by both totals and per-period breakdowns. */
+function assertCostAnalysisResponse(raw: unknown): asserts raw is MaasDescribeCostAnalysisResponse {
+  const value = billingResponseObject(raw, API_ACTION_COST_ANALYSIS);
+  const periods = value.ResultByTime;
+  if (
+    (value.GroupByTotal !== undefined && !isBillingRows(value.GroupByTotal)) ||
+    (periods != null &&
+      (!isBillingRows(periods) ||
+        periods.some(
+          ({ Period, PeriodDetails }) =>
+            (Period != null && typeof Period !== 'string') ||
+            (PeriodDetails != null && !isBillingRows(PeriodDetails)),
+        )))
+  )
+    throw billingResponseInvalid(API_ACTION_COST_ANALYSIS);
+}
 
 function toCompactCycle(cycle: string): string {
   return cycle.replace(/-/g, '');
@@ -293,6 +330,32 @@ export class BillingService {
     return transformPaymentMethods(raw);
   }
 
+  private async fetchCostAnalysis(
+    key: string,
+    params: Record<string, unknown>,
+  ): Promise<MaasDescribeCostAnalysisResponse> {
+    const fetch = async () => {
+      const response = await this.apiClient.callFlatApi<unknown>({
+        product: API_PRODUCT_BSS,
+        action: API_ACTION_COST_ANALYSIS,
+        params,
+      });
+      assertCostAnalysisResponse(response);
+      return response;
+    };
+    const response = await this.cache.getOrFetch(key, BREAKDOWN_CACHE_TTL_MS, fetch);
+    try {
+      assertCostAnalysisResponse(response);
+      return response;
+    } catch {
+      // Older clients could cache malformed responses before validating them.
+      this.cache.invalidate(key);
+    }
+    const refreshed = await this.cache.getOrFetch(key, BREAKDOWN_CACHE_TTL_MS, fetch);
+    assertCostAnalysisResponse(refreshed);
+    return refreshed;
+  }
+
   async getConsumeBreakdown(opts: ConsumeBreakdownOptions): Promise<ConsumeBreakdown> {
     const dimCode = DIM_FIELD_MAP[opts.groupBy] ?? 'BASE_MODEL';
     const chargeTypes = opts.chargeType && opts.chargeType !== 'all' ? [opts.chargeType] : [];
@@ -324,24 +387,12 @@ export class BillingService {
       };
 
       const [rawPretax, rawTax] = await Promise.all([
-        this.cache.getOrFetch(cacheKeyPretax, BREAKDOWN_CACHE_TTL_MS, async () =>
-          this.apiClient.callFlatApi<MaasDescribeCostAnalysisResponse>({
-            product: API_PRODUCT_BSS,
-            action: 'MaasDescribeCostAnalysis',
-            params: { ...baseParams, Filter: pretaxFilter },
-          }),
-        ),
-        this.cache.getOrFetch(cacheKeyTax, BREAKDOWN_CACHE_TTL_MS, async () =>
-          this.apiClient.callFlatApi<MaasDescribeCostAnalysisResponse>({
-            product: API_PRODUCT_BSS,
-            action: 'MaasDescribeCostAnalysis',
-            params: { ...baseParams, Filter: taxFilter },
-          }),
-        ),
+        this.fetchCostAnalysis(cacheKeyPretax, { ...baseParams, Filter: pretaxFilter }),
+        this.fetchCostAnalysis(cacheKeyTax, { ...baseParams, Filter: taxFilter }),
       ]);
 
-      const pretaxDto: ConsumeBreakdownDto = transformConsumeBreakdown(rawPretax);
-      const taxDto: ConsumeBreakdownDto = transformConsumeBreakdown(rawTax);
+      const pretaxDto = transformConsumeBreakdown(rawPretax);
+      const taxDto = transformConsumeBreakdown(rawTax);
 
       for (const row of pretaxDto.rows) {
         mergedMap.set(row.groupKey, { ...row });
@@ -377,24 +428,12 @@ export class BillingService {
         };
 
         const [rawPretax, rawTax] = await Promise.all([
-          this.cache.getOrFetch(cacheKeyPretax, BREAKDOWN_CACHE_TTL_MS, async () =>
-            this.apiClient.callFlatApi<MaasDescribeCostAnalysisResponse>({
-              product: API_PRODUCT_BSS,
-              action: 'MaasDescribeCostAnalysis',
-              params: { ...baseParams, Filter: pretaxFilter },
-            }),
-          ),
-          this.cache.getOrFetch(cacheKeyTax, BREAKDOWN_CACHE_TTL_MS, async () =>
-            this.apiClient.callFlatApi<MaasDescribeCostAnalysisResponse>({
-              product: API_PRODUCT_BSS,
-              action: 'MaasDescribeCostAnalysis',
-              params: { ...baseParams, Filter: taxFilter },
-            }),
-          ),
+          this.fetchCostAnalysis(cacheKeyPretax, { ...baseParams, Filter: pretaxFilter }),
+          this.fetchCostAnalysis(cacheKeyTax, { ...baseParams, Filter: taxFilter }),
         ]);
 
-        const pretaxDto: ConsumeBreakdownDto = transformConsumeBreakdown(rawPretax);
-        const taxDto: ConsumeBreakdownDto = transformConsumeBreakdown(rawTax);
+        const pretaxDto = transformConsumeBreakdown(rawPretax);
+        const taxDto = transformConsumeBreakdown(rawTax);
 
         for (const row of pretaxDto.rows) {
           const existing = mergedMap.get(row.groupKey);
@@ -473,20 +512,8 @@ export class BillingService {
         };
 
         const [rawPretax, rawTax] = await Promise.all([
-          this.cache.getOrFetch(cacheKeyPretax, BREAKDOWN_CACHE_TTL_MS, async () =>
-            this.apiClient.callFlatApi<MaasDescribeCostAnalysisResponse>({
-              product: API_PRODUCT_BSS,
-              action: 'MaasDescribeCostAnalysis',
-              params: { ...baseParams, Filter: pretaxFilter },
-            }),
-          ),
-          this.cache.getOrFetch(cacheKeyTax, BREAKDOWN_CACHE_TTL_MS, async () =>
-            this.apiClient.callFlatApi<MaasDescribeCostAnalysisResponse>({
-              product: API_PRODUCT_BSS,
-              action: 'MaasDescribeCostAnalysis',
-              params: { ...baseParams, Filter: taxFilter },
-            }),
-          ),
+          this.fetchCostAnalysis(cacheKeyPretax, { ...baseParams, Filter: pretaxFilter }),
+          this.fetchCostAnalysis(cacheKeyTax, { ...baseParams, Filter: taxFilter }),
         ]);
 
         const slice = this.buildPeriodSlice(month, rawPretax, rawTax, topNum);
@@ -514,20 +541,8 @@ export class BillingService {
         };
 
         const [rawPretax, rawTax] = await Promise.all([
-          this.cache.getOrFetch(cacheKeyPretax, BREAKDOWN_CACHE_TTL_MS, async () =>
-            this.apiClient.callFlatApi<MaasDescribeCostAnalysisResponse>({
-              product: API_PRODUCT_BSS,
-              action: 'MaasDescribeCostAnalysis',
-              params: { ...baseParams, Filter: pretaxFilter },
-            }),
-          ),
-          this.cache.getOrFetch(cacheKeyTax, BREAKDOWN_CACHE_TTL_MS, async () =>
-            this.apiClient.callFlatApi<MaasDescribeCostAnalysisResponse>({
-              product: API_PRODUCT_BSS,
-              action: 'MaasDescribeCostAnalysis',
-              params: { ...baseParams, Filter: taxFilter },
-            }),
-          ),
+          this.fetchCostAnalysis(cacheKeyPretax, { ...baseParams, Filter: pretaxFilter }),
+          this.fetchCostAnalysis(cacheKeyTax, { ...baseParams, Filter: taxFilter }),
         ]);
 
         // Attempt to extract ResultByTime for day-level slicing
@@ -590,12 +605,12 @@ export class BillingService {
 
   private buildPeriodSlice(
     period: string,
-    rawPretax: MaasDescribeCostAnalysisResponse | null | undefined,
-    rawTax: MaasDescribeCostAnalysisResponse | null | undefined,
+    rawPretax: MaasDescribeCostAnalysisResponse,
+    rawTax: MaasDescribeCostAnalysisResponse,
     topNum: number,
   ): ConsumeBreakdownPeriodSlice {
-    const pretaxDto: ConsumeBreakdownDto = transformConsumeBreakdown(rawPretax);
-    const taxDto: ConsumeBreakdownDto = transformConsumeBreakdown(rawTax);
+    const pretaxDto = transformConsumeBreakdown(rawPretax);
+    const taxDto = transformConsumeBreakdown(rawTax);
     return this.buildPeriodSliceFromRows(period, pretaxDto.rows, taxDto.rows, topNum);
   }
 
@@ -710,7 +725,13 @@ export class BillingService {
         params,
       });
 
-      for (const item of response.Data ?? []) {
+      const value = billingResponseObject(response, API_ACTION_CONSUME_SUMMARY);
+      if (
+        !Array.isArray(value.Data) ||
+        value.Data.some((item) => item === null || typeof item !== 'object' || Array.isArray(item))
+      )
+        throw billingResponseInvalid(API_ACTION_CONSUME_SUMMARY);
+      for (const item of value.Data as ConsumeSummaryLineItem[]) {
         const parsed = this.billingAdapter.toNormalizedItem(item);
         if (!parsed || parsed.isFree) continue;
         collected.push({

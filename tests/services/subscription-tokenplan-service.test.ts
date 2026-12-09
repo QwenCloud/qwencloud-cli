@@ -1,63 +1,9 @@
+import type { TokenPlanStatusResult } from '../../src/types/tokenplan-subscription.js';
 /** Unit tests for SubscriptionTokenPlanService. */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ApiClient } from '../../src/api/api-client.js';
 
 // Type stubs
-
-interface SeatGroup {
-  specType: string;
-  seats: number | null;
-  assigned: number | null;
-  totalValue: string | null;
-  surplusValue: string | null;
-  unit: string;
-  nextCycleFlushTime: string | null;
-}
-
-interface SeatTotal {
-  seats: number | null;
-  totalValue: string | null;
-  surplusValue: string | null;
-  unit: string;
-}
-
-interface SeatSummary {
-  groups: SeatGroup[];
-  total: SeatTotal | null;
-}
-
-interface TokenPlanPeriod {
-  start: string;
-  end: string;
-  remainingDays: number | null;
-}
-
-interface AutoRenew {
-  enabled: boolean;
-  period: number | null;
-  periodUnit: string | null;
-}
-
-interface Renewable {
-  canRenew: boolean;
-  interceptCode: string | null;
-}
-
-interface TokenPlanDiagnostic {
-  api: string;
-  errorCode: string;
-  errorMessage: string;
-}
-
-interface TokenPlanStatusResult {
-  product: string | null;
-  period: TokenPlanPeriod | null;
-  autoRenew: AutoRenew | null;
-  renewable: Renewable | null;
-  seatSummary: SeatSummary | null;
-  diagnostics: TokenPlanDiagnostic[];
-  team?: { diagnostics: TokenPlanDiagnostic[] };
-}
 
 // Mock infrastructure
 

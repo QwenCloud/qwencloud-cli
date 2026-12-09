@@ -15,16 +15,18 @@ export interface ApiPriceItem {
 // QPM rate-limit info
 export interface ApiQpmLimit {
   UsageLimitField: string; // e.g. "total_tokens"
-  CountLimit: number; // Request count limit
+  CountLimit: number | null; // Request count limit
   Type: string; // e.g. "model-default"
   UsageLimit: number; // Token count limit
-  CountLimitPeriod: number; // Request count limit period (seconds)
+  CountLimitPeriod: number | null; // Request count limit period (seconds)
   UsageLimitPeriod: number; // Token count limit period (seconds)
+  AsyncUserConcurrencyLimit?: number | null;
+  AsyncUserQueueLimit?: number | null;
 }
 
 export interface ApiQpmInfo {
-  ModelDefault: ApiQpmLimit;
-  ModelDefaultActual?: ApiQpmLimit;
+  ModelDefault?: ApiQpmLimit;
+  ModelDefaultActual?: Partial<ApiQpmLimit>;
 }
 
 // Inference metadata (multimodal info)
@@ -146,7 +148,7 @@ export interface ApiModelItem {
   MaxOutputTokens: number; // Redundant field, same as ModelInfo
 
   // Rate limiting
-  QpmInfo: ApiQpmInfo;
+  QpmInfo?: ApiQpmInfo;
 
   // Capability support
   Supports: ApiModelSupports;

@@ -86,7 +86,7 @@ export function usagePaygAction(
         return;
       }
 
-      if (process.stdout.isTTY) {
+      if (process.stdin.isTTY && process.stdout.isTTY) {
         await renderPaygInteractive(payg.items, payg.totalCount, payg.total, payg.period);
       } else {
         // Non-TTY fallback: use text rendering path

@@ -57,6 +57,20 @@ export const site = {
     language: 'en-US',
   },
   features: {
+    benefit: {
+      commodityCodes: [
+        'sfm_inferenceglobal_public_intl',
+        'sfm_inferenceOmni_public_intl',
+        'sfm_inferenceQwenAudio_public_intl',
+        'sfm_inferenceFunAudio_public_intl',
+        'sfm_inferenceWan_public_intl',
+        'sfm_inferenceDomain_public_intl',
+        'sfm_inferenceVector_public_intl',
+        'sfm_inferenceThirdParty_public_intl',
+        'sfm_inferenceHH_public_intl',
+      ],
+      paymentUrl: 'https://home.qwencloud.com/billing/overview',
+    },
     enableRepl: true,
     enableUsageBreakdown: true,
     enableFreeTier: true,
@@ -111,7 +125,7 @@ export const site = {
 
 declare const __VERSION__: string;
 
-/** Brand-prefixed User-Agent for outbound requests, e.g. `qwencloud-cli/1.5.0`. */
+/** Brand-prefixed User-Agent for outbound requests, e.g. `qwencloud-cli/1.9.0`. */
 export function sourceUserAgent(): string {
   const version = typeof __VERSION__ !== 'undefined' ? __VERSION__ : '0.0.0-dev';
   return `${site.userAgentPrefix}/${version}`;

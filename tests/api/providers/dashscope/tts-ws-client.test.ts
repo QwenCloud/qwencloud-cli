@@ -17,6 +17,10 @@ class FakeSocket implements WebSocketLike {
   readonly listeners = new Map<string, Listener>();
   closed = false;
 
+  on(event: 'open', listener: () => void): void;
+  on(event: 'message', listener: (data: unknown, isBinary: boolean) => void): void;
+  on(event: 'error', listener: (err: Error) => void): void;
+  on(event: 'close', listener: (code: number, reason: Buffer) => void): void;
   on(
     event: string,
     listener:

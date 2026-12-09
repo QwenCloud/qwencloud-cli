@@ -1,3 +1,5 @@
+import { CliError } from './errors.js';
+
 type CommandInterruptHandler = () => void;
 
 const activeRegistrations: Array<{ handler: CommandInterruptHandler }> = [];
@@ -23,4 +25,21 @@ export function interruptActiveCommand(): boolean {
   if (!active) return false;
   active.handler();
   return true;
+}
+
+export function beginCommandInterrupt() {
+  const controller = new AbortController();
+  const interrupt = () =>
+    controller.abort(
+      new CliError({ code: 'USER_INTERRUPT', message: 'Command interrupted.', exitCode: 130 }),
+    );
+  const unregister = registerCommandInterrupt(interrupt);
+  process.on('SIGINT', interrupt);
+  return {
+    signal: controller.signal,
+    dispose: () => {
+      process.removeListener('SIGINT', interrupt);
+      unregister();
+    },
+  };
 }

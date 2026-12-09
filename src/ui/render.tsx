@@ -17,6 +17,8 @@ const EXIT_ALT_SCREEN = '\x1b[?1049l';
 // on teardown we wipe the rendered TUI and let the next prompt start fresh
 // instead of leaving the last frame stranded on the main screen.
 const CLEAR_SCREEN = '\x1b[2J\x1b[H';
+const CLEAR_VISIBLE = '\x1b[2J';
+const ERASE_SCROLLBACK = '\x1b[3J';
 
 // React context exposing whether the current interactive render runs on the
 // alternative screen buffer. Full-screen components read this to skip the
@@ -120,6 +122,7 @@ export async function renderWithInk(
  * Options for {@link renderInteractive}.
  */
 export interface RenderInteractiveOptions {
+  signal?: AbortSignal;
   /**
    * Whether to switch to the alternative screen buffer for the duration of
    * the render. Defaults to `true`. Set to `false` for inline editors that
@@ -128,6 +131,52 @@ export interface RenderInteractiveOptions {
    */
   altScreen?: boolean;
   repaintOnResize?: boolean;
+  guardAltScreenResize?: boolean;
+}
+
+function protectAlternateScreenOutput(): () => void {
+  const stdout = process.stdout;
+  const originalWrite = stdout.write;
+  const write = originalWrite.bind(stdout);
+  let latestFrame = '';
+  let repaintTimer: ReturnType<typeof setTimeout> | undefined;
+  const onResize = () => {
+    if (repaintTimer) clearTimeout(repaintTimer);
+    repaintTimer = setTimeout(() => {
+      repaintTimer = undefined;
+      if (latestFrame) write(CLEAR_SCREEN + latestFrame);
+    }, 100);
+  };
+  stdout.on('resize', onResize);
+  const filteredWrite = (
+    chunk: Uint8Array | string,
+    encodingOrCallback?: BufferEncoding | ((error?: Error | null) => void),
+    callback?: (error?: Error | null) => void,
+  ): boolean => {
+    const data = typeof chunk === 'string' ? chunk.replaceAll(ERASE_SCROLLBACK, '') : chunk;
+    if (typeof data === 'string' && data.includes(CLEAR_VISIBLE)) {
+      const onWrite = typeof encodingOrCallback === 'function' ? encodingOrCallback : callback;
+      onWrite?.(null);
+      return true;
+    }
+    if (typeof data === 'string' && data.includes('\n')) {
+      let frame = data;
+      while (frame.startsWith('\x1b[2K')) {
+        frame = frame.slice(4);
+        if (frame.startsWith('\x1b[1A')) frame = frame.slice(4);
+      }
+      latestFrame = frame.startsWith('\x1b[G') ? frame.slice(3) : frame;
+    }
+    return typeof encodingOrCallback === 'function'
+      ? write(data, encodingOrCallback)
+      : write(data, encodingOrCallback, callback);
+  };
+  stdout.write = filteredWrite as typeof stdout.write;
+  return () => {
+    stdout.write = originalWrite;
+    stdout.off('resize', onResize);
+    if (repaintTimer) clearTimeout(repaintTimer);
+  };
 }
 
 /**
@@ -143,7 +192,8 @@ export async function renderInteractive(
   element: React.ReactElement,
   options: RenderInteractiveOptions = {},
 ): Promise<void> {
-  const { altScreen = true } = options;
+  const { altScreen = true, guardAltScreenResize = false, signal } = options;
+  if (signal?.aborted) return;
 
   // Save existing stdin listeners registered by readline/REPL,
   // then remove them so only Ink receives keystrokes during pagination.
@@ -169,15 +219,12 @@ export async function renderInteractive(
   // teardown. Callers that explicitly opt out of the alt-screen (altScreen:
   // false, e.g. inline editors) are excluded so their output stays anchored.
   const clearOnExit = wantsAltScreen && !useAltScreen;
-  if (useAltScreen) {
-    process.stdout.write(ENTER_ALT_SCREEN);
-  }
-
+  let restoreAlternateScreenOutput: (() => void) | undefined;
   let repaintPending = false;
   const onResize = () => {
     repaintPending = true;
   };
-  const repaint = useAltScreen && options?.repaintOnResize;
+  const repaint = useAltScreen && !guardAltScreenResize && options.repaintOnResize;
   if (repaint) process.stdout.on('resize', onResize);
   const originalWrite = process.stdout.write;
   if (repaint) {
@@ -203,7 +250,11 @@ export async function renderInteractive(
     }) as typeof process.stdout.write;
   }
   try {
-    const { waitUntilExit } = render(
+    if (useAltScreen) {
+      process.stdout.write(ENTER_ALT_SCREEN);
+      if (guardAltScreenResize) restoreAlternateScreenOutput = protectAlternateScreenOutput();
+    }
+    const { waitUntilExit, unmount } = render(
       <AltScreenContext.Provider value={useAltScreen}>{element}</AltScreenContext.Provider>,
       {
         stdout: process.stdout,
@@ -213,11 +264,20 @@ export async function renderInteractive(
       },
     );
 
-    await waitUntilExit();
+    const exitPromise = waitUntilExit();
+    const unmountOnAbort = () => unmount();
+    signal?.addEventListener('abort', unmountOnAbort, { once: true });
+    try {
+      if (signal?.aborted) unmount();
+      await exitPromise;
+    } finally {
+      signal?.removeEventListener('abort', unmountOnAbort);
+    }
 
     // Drain any residual bytes from stdin buffer
     await drainStdin();
   } finally {
+    restoreAlternateScreenOutput?.();
     if (repaint) {
       process.stdout.write = originalWrite;
       process.stdout.removeListener('resize', onResize);

@@ -1,5 +1,5 @@
 /**
- * Unit tests for the `maskEmail` view-model helper (BUG-8).
+ * Unit tests for the `maskEmail` view-model helper.
  *
  * Contract:
  *   • Contains '@'  → first char of local-part + '***' + '@' + full domain.

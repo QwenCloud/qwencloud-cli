@@ -19,6 +19,7 @@ import { registerCompletionCommand } from './commands/completion.js';
 import { registerVersionCommand, registerUpdateCommand } from './commands/version.js';
 import { formatCmd } from './utils/runtime-mode.js';
 import { registerUsageCommands } from './commands/usage/index.js';
+import { registerBenefitCommands } from './commands/benefit/index.js';
 import { registerAuthCommands } from './commands/auth/index.js';
 import { registerDocsCommands } from './commands/docs/index.js';
 import { registerWorkspaceCommands } from './commands/workspace/index.js';
@@ -141,6 +142,7 @@ function applyTopLevelHelpMetadata(program: Command): void {
 
   setTopLevelHelpMetadata(program, 'auth', 'Account & access', 200);
   setTopLevelHelpMetadata(program, 'workspace', 'Account & access', 210);
+  setTopLevelHelpMetadata(program, 'benefit', 'Account & access', 220);
 
   setTopLevelHelpMetadata(program, 'usage', 'Usage & billing', 300);
   setTopLevelHelpMetadata(program, 'billing', 'Usage & billing', 310);
@@ -221,6 +223,7 @@ export function createProgram(options: { loadPlugins?: boolean } = {}): Command 
 
   // Register all command groups
   registerAuthCommands(program, getClient);
+  registerBenefitCommands(program, getClient);
   registerModelsCommands(program, getClient);
   registerChatCommands(program);
   registerImageCommands(program);

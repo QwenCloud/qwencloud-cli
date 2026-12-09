@@ -12,9 +12,12 @@ import {
   type FreeTierRowViewModel,
 } from '../../view-models/usage/index.js';
 import { InteractiveTable } from '../../ui/InteractiveTable.js';
-import { renderInteractive } from '../../ui/render.js';
+import { Table } from '../../ui/Table.js';
+import { renderInteractive, renderWithInk } from '../../ui/render.js';
+import { tableDisplayWidth } from '../../ui/tableLayout.js';
 import { withSpinner } from '../../ui/spinner.js';
 import { buildProgressBar, theme } from '../../ui/theme.js';
+import { formatCmd } from '../../utils/runtime-mode.js';
 
 /**
  * Register the `usage free-tier` action.
@@ -47,56 +50,45 @@ export function usageFreeTierAction(
         format,
       );
 
+      const deprecationMessage = `${formatCmd('usage free-tier')} is deprecated and will be removed in a future release. Use ${formatCmd('benefit free-tier')} instead.`;
       if (format === 'json') {
-        outputJSON({ free_tier: data.free_tier });
+        outputJSON({ free_tier: data.free_tier, note: deprecationMessage });
         return;
       }
 
-      const vm = buildUsageSummaryViewModel(data);
+      const { freeTier } = buildUsageSummaryViewModel(data);
+      const note = `Note: ${deprecationMessage}`;
 
-      if (!vm.freeTier || vm.freeTier.items.length === 0) {
+      if (!freeTier?.items.length) {
         console.log('No free tier models found.');
-        return;
-      }
-
-      // text mode: just print all rows
-      if (format === 'text') {
-        for (const row of vm.freeTier.items) {
-          if (row.isFreeOnly) {
-            console.log(`${row.modelId}  Enable to unlock free-tier`);
-          } else {
-            console.log(
-              `${row.modelId}  ${row.remaining} / ${row.total}  (${row.progressBar.label})`,
-            );
-          }
-        }
-        return;
-      }
-
-      // Table (TTY) — interactive paginated view
-      if (process.stdout.isTTY) {
-        await renderFreeTierInteractive(vm.freeTier.items, vm.freeTier.totalCount);
+      } else if (format === 'text' || !process.stdin.isTTY || !process.stdout.isTTY) {
+        renderFreeTierRows(freeTier.items);
       } else {
-        // Non-TTY fallback: use text rendering path
-        for (const row of vm.freeTier.items) {
-          if (row.isFreeOnly) {
-            console.log(`${row.modelId}  Enable to unlock free-tier`);
-          } else {
-            console.log(
-              `${row.modelId}  ${row.remaining} / ${row.total}  (${row.progressBar.label})`,
-            );
-          }
-        }
+        await renderFreeTierInteractive(freeTier.items, freeTier.totalCount, note);
+        return;
       }
+
+      console.log(`\n${note}`);
     } catch (error) {
       handleError(error, format);
     }
   };
 }
 
+function renderFreeTierRows(rows: FreeTierRowViewModel[]): void {
+  for (const row of rows) {
+    console.log(
+      row.isFreeOnly
+        ? `${row.modelId}  Enable to unlock free-tier`
+        : `${row.modelId}  ${row.remaining} / ${row.total}  (${row.progressBar.label})`,
+    );
+  }
+}
+
 // ── Ink Rendering ─────────────────────────────────────────────────────
 
 const PER_PAGE = 15;
+const TITLE = 'Free Tier Quota';
 
 function buildRow(row: FreeTierRowViewModel): Record<string, string> {
   if (row.isFreeOnly) {
@@ -120,9 +112,8 @@ function buildRow(row: FreeTierRowViewModel): Record<string, string> {
 async function renderFreeTierInteractive(
   rows: FreeTierRowViewModel[],
   totalCount: number,
+  note: string,
 ): Promise<void> {
-  const allBuilt = rows.map(buildRow);
-
   const columns = [
     { key: 'model', header: 'Model' },
     { key: 'remaining', header: 'Remaining' },
@@ -130,12 +121,12 @@ async function renderFreeTierInteractive(
     { key: 'bar', header: 'Quota Left' },
   ];
 
-  const loadPage = async (page: number): Promise<Record<string, string>[]> => {
+  const pageRows = (page: number): FreeTierRowViewModel[] => {
     const start = (page - 1) * PER_PAGE;
-    return allBuilt.slice(start, start + PER_PAGE);
+    return rows.slice(start, start + PER_PAGE);
   };
-
-  const initialRows = allBuilt.slice(0, PER_PAGE);
+  const loadPage = async (page: number) => pageRows(page).map(buildRow);
+  let staticPage: number | undefined;
 
   await renderInteractive(
     <InteractiveTable
@@ -143,9 +134,28 @@ async function renderFreeTierInteractive(
       totalItems={totalCount}
       perPage={PER_PAGE}
       loadPage={loadPage}
-      initialRows={initialRows}
-      title="Free Tier Quota"
+      initialRows={pageRows(1).map(buildRow)}
+      title={TITLE}
       subtitle={`${totalCount} models  ·  sorted by urgency`}
+      note={note}
+      noteBelowTable
+      onStaticFallback={(page) => {
+        staticPage = page;
+      }}
     />,
+    { guardAltScreenResize: true },
   );
+  if (staticPage !== undefined) {
+    const totalPages = Math.ceil(totalCount / PER_PAGE);
+    const currentRows = pageRows(staticPage);
+    const tableRows = currentRows.map(buildRow);
+    const width = process.stdout.columns ?? 80;
+    console.log(TITLE);
+    if (tableDisplayWidth({ columns, rows: tableRows }) + 2 <= width) {
+      await renderWithInk(<Table columns={columns} data={tableRows} />, { trailingNewline: false });
+    } else renderFreeTierRows(currentRows);
+    console.log(`Page ${staticPage}/${totalPages} (${totalCount} items)`);
+    if (totalPages > 1) console.log('Use --format text to show all models.');
+    console.log(`\n${note}`);
+  }
 }

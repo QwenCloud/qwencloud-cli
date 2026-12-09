@@ -27,6 +27,9 @@ import type { TokenPlanAddonsService } from '../services/tokenplan-addons-servic
 import type { SupportService } from '../services/support-service.js';
 import type { DocsService, DocsSearchOptions } from '../services/docs-service.js';
 import type { UsageLogsOptions } from '../services/usage-service.js';
+import type { BenefitQuotaService } from '../services/benefit-quota-service.js';
+import type { BenefitSafemodeService } from '../services/benefit-safemode-service.js';
+import type { BenefitCouponService } from '../services/benefit-coupon-service.js';
 import type {
   UsageLimit,
   ConsumeBreakdown,
@@ -76,6 +79,9 @@ export interface UsageBreakdownOptions {
  * graph's internal shape.
  */
 export interface CliFacade {
+  benefitQuotaService: BenefitQuotaService;
+  benefitSafemodeService: BenefitSafemodeService;
+  benefitCouponService: BenefitCouponService;
   // Models
   listModels(options?: ListModelsOptions): Promise<ModelsListResponse>;
   getModel(id: string): Promise<ModelDetail>;
@@ -244,6 +250,9 @@ export async function createClient(_options?: { endpoint?: string }): Promise<Cl
     },
 
     // Extended command groups
+    benefitQuotaService: services.benefitQuotaService,
+    benefitSafemodeService: services.benefitSafemodeService,
+    benefitCouponService: services.benefitCouponService,
     workspaceService,
     billingService,
     subscriptionService,

@@ -38,6 +38,20 @@ import type { FreetierService } from './freetier-service.js';
 
 const API_ACTION_LIST_MODELS = 'ListModelSeries';
 
+/** Query the catalog for exact model matches without fetching account quotas. */
+export function queryExactModelSeries(
+  apiClient: ApiClient,
+  id: string,
+  signal?: AbortSignal,
+): Promise<ApiModelsListResponse['data']> {
+  return apiClient.callFlatApi<ApiModelsListResponse['data']>({
+    product: API_PRODUCT_DELIVERY,
+    action: API_ACTION_LIST_MODELS,
+    params: { Language: site.defaults.language, Query: id, MatchOnly: true },
+    ...(signal ? { signal } : {}),
+  });
+}
+
 // ────────────────────────────────────────────────────────────────────
 // Cache keys / TTLs (local to this service)
 // ────────────────────────────────────────────────────────────────────
@@ -225,11 +239,7 @@ export class ModelsService {
     let apiItem = cached.find((item) => item.Model === id);
 
     if (!apiItem) {
-      const rawResponse = await this.apiClient.callFlatApi<ApiModelsListResponse['data']>({
-        product: API_PRODUCT_DELIVERY,
-        action: API_ACTION_LIST_MODELS,
-        params: { Language: site.defaults.language, Query: id, MatchOnly: true },
-      });
+      const rawResponse = await queryExactModelSeries(this.apiClient, id);
       if (!rawResponse?.Data) throw new Error(`Model '${id}' not found`);
       const items = flattenApiModels(rawResponse.Data);
       apiItem = items.find((item) => item.Model === id);

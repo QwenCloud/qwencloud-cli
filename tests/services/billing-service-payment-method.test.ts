@@ -14,7 +14,9 @@ import type { ApiClient } from '../../src/api/api-client.js';
 
 function makeCachedFetcher(): CachedFetcher {
   return {
-    getOrFetch: async <T>(_key: string, _ttl: number, fetcher: () => Promise<T>) => fetcher(),
+    getOrFetch: vi.fn(async <T>(_key: string, _ttl: number, fetcher: () => Promise<T>) =>
+      fetcher(),
+    ) as CachedFetcher['getOrFetch'] & ReturnType<typeof vi.fn>,
     invalidate: vi.fn(),
   };
 }

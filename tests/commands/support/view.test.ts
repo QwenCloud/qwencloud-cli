@@ -203,7 +203,7 @@ describe('support view — message role mapping', () => {
   });
 });
 
-// ── BUG-8: email nickName masking surfaces through the command output ──────
+// ── Email nickName masking in command output ──────────────────────────────
 
 const EMAIL_DETAIL = {
   detail: SAMPLE_DETAIL.detail,
@@ -226,7 +226,7 @@ const EMAIL_DETAIL = {
   },
 };
 
-describe('support view — email nickName masking (BUG-8)', () => {
+describe('support view — email nickName masking', () => {
   it('masks an email nickName in JSON output and leaves non-email verbatim', async () => {
     holder.client = makeMockApiClient({
       supportService: {

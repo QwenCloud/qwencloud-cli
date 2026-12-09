@@ -25,23 +25,26 @@ export function mapModality(rawModalities: string[]): ModalityType[] {
 
 /** Convert the API's QPM info to RateLimits. */
 export function mapRateLimits(qpmInfo?: ApiQpmInfo): RateLimits {
-  if (!qpmInfo?.ModelDefault) {
-    return { rpm: 0 };
-  }
-  const limit = qpmInfo.ModelDefault;
-
-  // Compute requests per minute (RPM)
-  const rpm = Math.round((limit.CountLimit / limit.CountLimitPeriod) * 60);
-
-  // Compute tokens per minute (TPM) — TTS/ASR and similar models may lack UsageLimit
-  const tpm =
-    limit.UsageLimit && limit.UsageLimitPeriod
-      ? Math.round((limit.UsageLimit / limit.UsageLimitPeriod) * 60)
+  const requestLimit = qpmInfo?.ModelDefaultActual;
+  const rpm =
+    requestLimit?.CountLimit != null
+      ? requestLimit.CountLimit * (60 / (requestLimit.CountLimitPeriod || 1))
       : undefined;
 
+  // Compute tokens per minute (TPM) — TTS/ASR and similar models may lack UsageLimit
+  const tokenLimit = qpmInfo?.ModelDefault;
+  const tpm =
+    tokenLimit?.UsageLimit && tokenLimit.UsageLimitPeriod
+      ? Math.round((tokenLimit.UsageLimit / tokenLimit.UsageLimitPeriod) * 60)
+      : undefined;
+
+  const concurrency = requestLimit?.AsyncUserConcurrencyLimit;
+  const asyncQueue = requestLimit?.AsyncUserQueueLimit;
   return {
-    rpm,
+    ...(rpm !== undefined ? { rpm } : {}),
     ...(tpm !== undefined ? { tpm } : {}),
+    ...(concurrency != null ? { concurrency } : {}),
+    ...(asyncQueue != null ? { async_queue: asyncQueue } : {}),
   };
 }
 

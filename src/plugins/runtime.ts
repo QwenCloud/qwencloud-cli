@@ -9,6 +9,8 @@ const allowedExitCodes = new Set<number>(Object.values(EXIT_CODES));
 /** Restore the host error identity when a plugin carries its own error class. */
 export function normalizePluginError(error: unknown): unknown {
   if (error instanceof CliError || !error || typeof error !== 'object') return error;
+  if (error instanceof Error && error.name === 'RequestTimeoutError')
+    return classifyHttpError(error);
   const value = error as Record<string, unknown>;
   if (
     typeof value.code !== 'string' ||

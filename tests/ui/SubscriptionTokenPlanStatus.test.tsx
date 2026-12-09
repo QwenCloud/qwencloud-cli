@@ -1,3 +1,4 @@
+import type { TokenPlanStatusResult } from '../../src/types/tokenplan-subscription.js';
 /**
  * UI render tests for the SubscriptionTokenPlanStatus TUI component.
  *
@@ -18,28 +19,6 @@ import { buildTokenPlanStatusViewModel } from '../../src/view-models/subscriptio
 // ────────────────────────────────────────────────────────────────────
 // Type stubs
 // ────────────────────────────────────────────────────────────────────
-
-interface SeatGroup {
-  specType: string;
-  seats: number;
-  assigned: number;
-  totalValue: string;
-  surplusValue: string;
-  unit: string;
-  nextCycleFlushTime: string;
-}
-
-interface TokenPlanStatusResult {
-  product: string;
-  period: { start: string; end: string; remainingDays: number } | null;
-  autoRenew: { enabled: boolean; period: number; periodUnit: string } | null;
-  renewable: { canRenew: boolean; interceptCode: string } | null;
-  seatSummary: {
-    groups: SeatGroup[];
-    total: { seats: number; totalValue: string; surplusValue: string; unit: string };
-  } | null;
-  diagnostics: Array<{ api: string; errorCode: string; errorMessage: string }>;
-}
 
 // ────────────────────────────────────────────────────────────────────
 // Helpers

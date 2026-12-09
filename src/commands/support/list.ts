@@ -122,7 +122,7 @@ export function supportListAction(cmd: Command, getClient: ClientFactory) {
 
       // Table mode: interactive TUI when attached to a TTY,
       // plain text fallback when piped or redirected.
-      if (process.stdout.isTTY) {
+      if (process.stdin.isTTY && process.stdout.isTTY) {
         const initialRows = toRows(vm.items);
 
         const loadPage = async (p: number): Promise<Record<string, string>[]> => {

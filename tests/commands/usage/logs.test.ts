@@ -11,16 +11,21 @@
  *   5. error path: facade error → exit 1, stderr non-empty.
  *   6. empty result set: JSON has items=[]; text shows the empty hint.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { runCommand } from '../../helpers/run-command.js';
 import { makeMockApiClient } from '../../helpers/api-client.js';
 import type { ApiClient } from '../../../src/api/client.js';
-import { renderInkForTest, clearRenderedFrames } from '../../helpers/ink-render-mock.js';
+import {
+  renderInkForTest,
+  clearRenderedFrames,
+  renderedFrames,
+} from '../../helpers/ink-render-mock.js';
 
 const holder: { client: ApiClient } = { client: makeMockApiClient() };
 
-const { renderWithInkSpy } = vi.hoisted(() => ({
+const { renderWithInkSpy, renderInteractiveSpy } = vi.hoisted(() => ({
   renderWithInkSpy: vi.fn<(el: any) => Promise<void>>(),
+  renderInteractiveSpy: vi.fn<typeof renderInkForTest>(),
 }));
 
 vi.mock('../../../src/api/client.js', () => ({
@@ -32,21 +37,35 @@ vi.mock('../../../src/auth/credentials.js', () => ({
 vi.mock('../../../src/ui/spinner.js', () => ({
   withSpinner: async (_label: string, fn: () => Promise<unknown>) => fn(),
 }));
-vi.mock('../../../src/ui/render.js', () => ({
+vi.mock('../../../src/ui/render.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/ui/render.js')>()),
   renderWithInk: renderWithInkSpy,
-  renderInteractive: vi.fn(),
+  renderInteractive: renderInteractiveSpy,
   renderWithInkSync: renderWithInkSpy,
 }));
 
 const { usageLogsAction } = await import('../../../src/commands/usage/logs.js');
 
 const getClient = async () => holder.client as any;
+const originalInputIsTTY = process.stdin.isTTY;
+const originalOutputIsTTY = process.stdout.isTTY;
 
 beforeEach(() => {
   holder.client = makeMockApiClient();
   renderWithInkSpy.mockReset();
   renderWithInkSpy.mockImplementation(renderInkForTest);
+  renderInteractiveSpy.mockReset();
+  renderInteractiveSpy.mockImplementation(renderInkForTest);
   clearRenderedFrames();
+  Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
+  Object.defineProperty(process.stdout, 'isTTY', { value: false, configurable: true });
+});
+afterEach(() => {
+  Object.defineProperty(process.stdin, 'isTTY', { value: originalInputIsTTY, configurable: true });
+  Object.defineProperty(process.stdout, 'isTTY', {
+    value: originalOutputIsTTY,
+    configurable: true,
+  });
 });
 
 function buildLogs(program: import('commander').Command) {
@@ -65,6 +84,43 @@ function buildLogs(program: import('commander').Command) {
 }
 
 describe('usage logs command', () => {
+  it.each([false, true])(
+    'uses the appropriate table renderer with stdin TTY=%s',
+    async (inputTTY) => {
+      Object.defineProperty(process.stdin, 'isTTY', { value: inputTTY, configurable: true });
+      Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
+      holder.client = makeMockApiClient({
+        getUsageLogs: async () => ({
+          totalCount: 1,
+          page: 1,
+          pageSize: 20,
+          period: { from: '2026-05-22T14:00:00.000Z', to: '2026-05-23T14:00:00.000Z' },
+          items: [
+            {
+              requestId: 'pipe-log-001',
+              model: 'qwen-output-only',
+              createdAt: '2026-05-23 14:32:17',
+              statusCode: 200,
+              durationMs: 1234,
+              firstOutputDurationMs: 456,
+              errorCode: null,
+              usages: [],
+            },
+          ],
+        }),
+      });
+      const result = await runCommand(buildLogs, ['usage', 'logs', '--format', 'table']);
+      expect(result.exitCode).toBeUndefined();
+      if (inputTTY) {
+        expect(renderInteractiveSpy).toHaveBeenCalledTimes(1);
+        expect(renderWithInkSpy).not.toHaveBeenCalled();
+      } else {
+        expect(renderInteractiveSpy).not.toHaveBeenCalled();
+        expect(renderWithInkSpy).toHaveBeenCalledTimes(1);
+      }
+      expect(renderedFrames.join('\n')).toContain('pipe-log-001');
+    },
+  );
   describe('JSON mode', () => {
     it('empty data → returns documented payload structure with items=[], exit 0', async () => {
       const r = await runCommand(buildLogs, ['usage', 'logs', '--format', 'json']);

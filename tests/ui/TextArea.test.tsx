@@ -289,7 +289,7 @@ describe('<TextArea /> cancellation', () => {
   });
 });
 
-// ── BUG-6: visible cursor caret glyph (stripAnsi-survivable) ───────────────
+// ── Visible cursor caret glyph (stripAnsi-survivable) ─────────────────────
 //
 // Contract (per architecture design, aligned with the interactive-session
 // caret convention): while the editor holds focus, the caret is rendered as a
@@ -304,7 +304,7 @@ describe('<TextArea /> cancellation', () => {
 
 const CARET = '▌';
 
-describe('<TextArea /> cursor caret glyph (BUG-6)', () => {
+describe('<TextArea /> cursor caret glyph', () => {
   it('renders a visible caret glyph on the empty placeholder buffer', () => {
     const { lastFrame, unmount } = render(
       <TextArea placeholder="Type here..." onSubmit={vi.fn()} onCancel={vi.fn()} />,

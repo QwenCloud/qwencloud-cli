@@ -10,6 +10,7 @@ import { resolveCredentials } from '../auth/credentials.js';
 import { site } from '../site.js';
 import { redactSensitiveValue } from '../utils/redact.js';
 import { startRequest, endRequest, isEnabled } from './debug-buffer.js';
+import { CliError } from '../utils/errors.js';
 
 let proxyInit: Promise<void> | undefined;
 if (typeof __ALLOW_PROXY__ !== 'undefined' && __ALLOW_PROXY__) {
@@ -52,6 +53,9 @@ export class HttpResponseError extends Error {
   }
 }
 export class RequestTimeoutError extends Error {
+  readonly code = 'NETWORK_ERROR';
+  readonly exitCode = 3;
+
   constructor(
     public readonly timeoutMs: number,
     url: string,
@@ -81,6 +85,18 @@ function getUserAgent(): string {
   return `${site.userAgentPrefix}/${version}`;
 }
 
+function callerAbortReason(signal: AbortSignal): Error {
+  const reason = signal.reason;
+  if (reason instanceof Error && reason.name !== 'AbortError') return reason;
+  const error = new CliError({
+    code: 'USER_INTERRUPT',
+    message: 'Command interrupted.',
+    exitCode: 130,
+  });
+  error.name = 'AbortError';
+  return error;
+}
+
 export function createBaseClient(opts?: BaseClientOptions): BaseClient {
   const timeout = opts?.timeout ?? DEFAULT_TIMEOUT;
 
@@ -97,9 +113,7 @@ export function createBaseClient(opts?: BaseClientOptions): BaseClient {
       };
 
       if (options.signal?.aborted) {
-        throw options.signal.reason instanceof Error
-          ? options.signal.reason
-          : new DOMException('Request aborted', 'AbortError');
+        throw callerAbortReason(options.signal);
       }
       const hasExplicitAuthorization = Object.keys(headers).some(
         (key) => key.toLowerCase() === 'authorization',
@@ -133,7 +147,7 @@ export function createBaseClient(opts?: BaseClientOptions): BaseClient {
         );
       }
       const controller = new AbortController();
-      const forwardAbort = () => controller.abort(options.signal?.reason);
+      const forwardAbort = () => controller.abort(callerAbortReason(options.signal!));
       if (options.signal?.aborted) forwardAbort();
       else options.signal?.addEventListener('abort', forwardAbort, { once: true });
       const timer = setTimeout(
@@ -146,25 +160,36 @@ export function createBaseClient(opts?: BaseClientOptions): BaseClient {
           ? controller.signal.reason
           : new DOMException('Request aborted', 'AbortError');
       };
+      let rejectOnAbort: () => void = () => {};
+      const aborted = new Promise<never>((_, reject) => {
+        rejectOnAbort = () => reject(controller.signal.reason ?? new Error('Request aborted.'));
+        controller.signal.addEventListener('abort', rejectOnAbort, { once: true });
+        if (controller.signal.aborted) rejectOnAbort();
+      });
+      // Bound response-body parsing as well as fetch by the same request deadline.
+      const withinRequest = <R>(pending: Promise<R>): Promise<R> =>
+        Promise.race([pending, aborted]);
 
       try {
         checkSignal();
-        if (proxyInit) await proxyInit;
+        if (proxyInit) await withinRequest(proxyInit);
         checkSignal();
         options.onRequestStart?.();
-        const response = await fetch(options.url, {
-          method,
-          headers,
-          body: options.body,
-          signal: controller.signal,
-          redirect: 'error',
-        });
+        const response = await withinRequest(
+          fetch(options.url, {
+            method,
+            headers,
+            body: options.body,
+            signal: controller.signal,
+            redirect: 'error',
+          }),
+        );
 
         checkSignal();
 
         if (!response.ok) {
           const bodyText = String(
-            redactSensitiveValue(await response.text().catch(() => ''), secrets),
+            redactSensitiveValue(await withinRequest(response.text().catch(() => '')), secrets),
           );
           const truncated =
             bodyText.length > 500 ? bodyText.slice(0, 500) + '...(truncated)' : bodyText;
@@ -183,7 +208,7 @@ export function createBaseClient(opts?: BaseClientOptions): BaseClient {
 
         let data: T;
         try {
-          data = (await response.json()) as T;
+          data = (await withinRequest(response.json())) as T;
         } catch (error) {
           checkSignal();
           if (error instanceof SyntaxError) throw new ResponseParseError();
@@ -224,11 +249,13 @@ export function createBaseClient(opts?: BaseClientOptions): BaseClient {
         const parts = [`Network request failed: ${baseMsg}`, `  URL: ${options.url}`];
         if (causeMsg) parts.push(`  Cause: ${causeMsg}`);
         const enriched = new Error(parts.join('\n'));
+        if (options.signal) Object.assign(enriched, { code: 'NETWORK_ERROR', exitCode: 3 });
         if (err instanceof Error) enriched.cause = err;
         throw enriched;
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener('abort', forwardAbort);
+        controller.signal.removeEventListener('abort', rejectOnAbort);
       }
     },
   };

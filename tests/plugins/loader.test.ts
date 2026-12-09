@@ -329,9 +329,8 @@ describe('registerPluginCommands — leaf actions and lazy entry loading', () =>
     };
     registerPluginCommands(program, [{ name: 'grp', pkgDir: '/no-such-dir', manifest }]);
 
-    // Runtime error now flows through handleError (S2): it writes the error and
-    // throws HandledError. Capture stderr to prove the leaf imported the
-    // top-level `sub-entry.mjs` (not a fallback index.js).
+    // handleError writes the runtime error and throws HandledError. Capture
+    // stderr to verify the leaf imported the top-level `sub-entry.mjs`.
     let captured = '';
     const errSpy = vi.spyOn(console, 'error').mockImplementation((...a) => {
       captured += a.join(' ');

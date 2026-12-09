@@ -123,6 +123,8 @@ function registerProtocolErrorContext(
 export interface CallFlatApiOptions {
   product: string;
   action: string;
+  /** Authenticated account-progress queries use the custom form gateway. */
+  gatewayPath?: '/data/custom.json';
   /** Optional API version at the request root, never inside params. */
   version?: string;
   /** Region of a derived credential issuance request. */
@@ -210,6 +212,7 @@ export function createApiClient(opts?: CreateApiClientOptions): ApiClient {
         version: input.version,
         params: input.params,
         authOptional: input.authOptional,
+        gatewayPath: input.gatewayPath,
         region: input.region,
       });
       const raw = await base.request<RawApiEnvelope<unknown>>({

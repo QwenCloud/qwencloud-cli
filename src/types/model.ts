@@ -125,7 +125,7 @@ export interface Context {
 
 // Rate limits (varies by model type)
 export interface RateLimits {
-  rpm: number;
+  rpm?: number;
   tpm?: number;
   concurrency?: number;
   async_queue?: number;
