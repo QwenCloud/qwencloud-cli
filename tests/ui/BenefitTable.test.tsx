@@ -4,7 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BenefitTable } from '../../src/ui/BenefitTable.js';
 
 const terminal = vi.hoisted(() => ({ size: { columns: 120, rows: 80 } }));
-vi.mock('../../src/ui/useTerminalSize.js', () => ({ useTerminalSize: () => terminal.size }));
+vi.mock('../../src/ui/useTerminalSize.js', async (original) => ({
+  ...(await original<typeof import('../../src/ui/useTerminalSize.js')>()),
+  useTerminalSize: () => terminal.size,
+}));
 type ViewModel = ComponentProps<typeof BenefitTable>['vm'];
 
 function model(count = 25): ViewModel {

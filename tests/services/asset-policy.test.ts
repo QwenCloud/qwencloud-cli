@@ -209,7 +209,7 @@ describe('AssetPolicy', () => {
       const policy = new AssetPolicy(makeDeps());
 
       const a = policy.buildCacheKey(CTX, 'fp-1');
-      const b = policy.buildCacheKey({ ...CTX, site: 'qianwen' }, 'fp-1');
+      const b = policy.buildCacheKey({ ...CTX, site: 'other-site' }, 'fp-1');
 
       expect(a).not.toBe(b);
     });

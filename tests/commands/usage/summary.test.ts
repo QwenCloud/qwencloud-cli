@@ -1,543 +1,236 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { Command } from 'commander';
+import type { ApiClient } from '../../../src/api/client.js';
+import type { UsageConsumptionSummaryResponse } from '../../../src/types/usage-consumption.js';
 import { runCommand } from '../../helpers/run-command.js';
 import { makeMockApiClient } from '../../helpers/api-client.js';
-import type { ApiClient } from '../../../src/api/client.js';
-import {
-  renderInkForTest,
-  clearRenderedFrames,
-  lastRenderedFrame,
-} from '../../helpers/ink-render-mock.js';
-
+import { CliError } from '../../../src/utils/errors.js';
 const holder: { client: ApiClient } = { client: makeMockApiClient() };
-
-// hoisted: shared spy for renderWithInk so we can swap impl per-test
-const { renderWithInkSpy } = vi.hoisted(() => ({
-  renderWithInkSpy: vi.fn<(el: any) => Promise<void>>(),
+const { authSpy, interactiveSpy } = vi.hoisted(() => ({
+  authSpy: vi.fn(),
+  interactiveSpy: vi.fn(),
 }));
-
-vi.mock('../../../src/api/client.js', () => ({
-  createClient: async () => holder.client,
-}));
-vi.mock('../../../src/auth/credentials.js', () => ({
-  ensureAuthenticated: () => ({}),
-}));
+vi.mock('../../../src/api/client.js', () => ({ createClient: async () => holder.client }));
+vi.mock('../../../src/auth/credentials.js', () => ({ ensureAuthenticated: authSpy }));
 vi.mock('../../../src/ui/spinner.js', () => ({
   withSpinner: async (_label: string, fn: () => Promise<unknown>) => fn(),
+  clearSpinnerLine: () => {},
 }));
-vi.mock('../../../src/ui/render.js', () => ({
-  renderWithInk: renderWithInkSpy,
-  renderInteractive: vi.fn(),
-  renderWithInkSync: renderWithInkSpy,
-}));
-
+vi.mock('../../../src/ui/render.js', () => ({ renderInteractive: interactiveSpy }));
 const { usageSummaryAction } = await import('../../../src/commands/usage/summary.js');
-
-const getClient = async () => holder.client as any;
-
-beforeEach(() => {
-  holder.client = makeMockApiClient();
-  renderWithInkSpy.mockReset();
-  renderWithInkSpy.mockImplementation(renderInkForTest);
-  clearRenderedFrames();
-});
-
-function buildSummary(program: import('commander').Command) {
-  const usage = program.command('usage');
-  const summary = usage
+function build(program: Command) {
+  const cmd = program
+    .command('usage')
     .command('summary')
     .option('--from <date>')
     .option('--to <date>')
-    .option('--period <p>');
-  summary.action(usageSummaryAction(summary, getClient));
+    .option('--period <preset>');
+  cmd.action(usageSummaryAction(cmd));
 }
-
-describe('usage summary command (one-shot)', () => {
-  describe('JSON mode', () => {
-    it('empty data → returns full payload structure with empty arrays, exit 0', async () => {
-      const r = await runCommand(buildSummary, ['usage', 'summary', '--format', 'json']);
-      expect(r.exitCode).toBeUndefined();
-      expect(r.stderr).toBe('');
-      const payload = JSON.parse(r.stdout);
-      expect(payload).toHaveProperty('period');
-      expect(payload).toHaveProperty('free_tier');
-      expect(payload).toHaveProperty('coding_plan');
-      expect(payload).toHaveProperty('pay_as_you_go');
-    });
-
-    it('with free-tier + payg data → renders both, exit 0', async () => {
-      holder.client = makeMockApiClient({
-        getUsageSummary: async () => ({
-          period: { from: '2026-04-01', to: '2026-04-20' },
-          free_tier: [
-            {
-              model_id: 'qwen3-max',
-              quota: { remaining: 500_000, total: 1_000_000, unit: 'tokens', used_pct: 50 },
-            } as any,
-          ],
-          coding_plan: { subscribed: false },
-          token_plan: { subscribed: false },
-          pay_as_you_go: {
-            models: [
-              {
-                model_id: 'qwen3-max',
-                usage: { tokens: 60_000 },
-                cost: 0.42,
-                currency: 'USD',
-              },
-            ],
-            total: { cost: 0.42, currency: 'USD' },
-          },
-        }),
-      });
-
-      const r = await runCommand(buildSummary, ['usage', 'summary', '--format', 'json']);
-      expect(r.exitCode).toBeUndefined();
-      const payload = JSON.parse(r.stdout);
-      expect(payload.free_tier).toHaveLength(1);
-      expect(payload.pay_as_you_go.models).toHaveLength(1);
-    });
+beforeEach(() => {
+  holder.client = makeMockApiClient();
+  authSpy.mockReset().mockResolvedValue(undefined);
+  interactiveSpy.mockReset();
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-11-23T12:30:00+08:00'));
+});
+afterEach(() => vi.useRealTimers());
+async function sample(): Promise<UsageConsumptionSummaryResponse> {
+  const value = await makeMockApiClient().getUsageConsumptionSummary({
+    range: {
+      from: '2026-11-22T00:00:00+08:00',
+      to: '2026-11-23T00:00:00+08:00',
+      timezone: 'Asia/Shanghai',
+      startTime: 0,
+      endTime: 1,
+    },
   });
-
-  describe('text mode', () => {
-    it('empty data → renders period header (no crash), exit 0', async () => {
-      const r = await runCommand(buildSummary, ['usage', 'summary', '--format', 'text']);
-      expect(r.exitCode).toBeUndefined();
-      expect(r.stderr).toBe('');
+  value.pay_as_you_go.usage = [
+    { metric: 'tokens', unit: 'tokens', value: '9007199254740993' },
+    { metric: 'count', unit: '个数', value: 8 },
+    { metric: 'apiCalls', unit: 'count', value: 12 },
+    { metric: 'images', unit: null, value: null },
+    { metric: 'calls', unit: 'call', value: 0 },
+  ];
+  value.token_plan_usage.rows = [
+    {
+      period: { from: value.period.from, to: value.period.to },
+      usage: [
+        { metric: 'total_tokens', unit: 'tokens', value: 30000 },
+        { metric: 'uncached_input_tokens', unit: 'tokens', value: 5000 },
+      ],
+    },
+  ];
+  value.pay_as_you_go.data_status = 'complete';
+  value.token_plan_usage.data_status = 'complete';
+  value.meta.data_status = 'complete';
+  return value;
+}
+describe('consumption summary command', () => {
+  it('returns one JSON document containing only the two consumed-quantity sources', async () => {
+    const data = await sample();
+    data.pay_as_you_go.request_count = 45;
+    holder.client = makeMockApiClient({ getUsageConsumptionSummary: async () => data });
+    const r = await runCommand(build, ['usage', 'summary', '--format', 'json']);
+    expect(r.exitCode ?? 0).toBe(0);
+    const output = JSON.parse(r.stdout);
+    expect(output).toEqual({
+      ...data,
+      token_plan_usage: {
+        ...data.token_plan_usage,
+        note: 'Not filtered by workspace; changing or omitting --workspace does not affect this data.',
+      },
     });
-
-    it('with data → renders period and table-like output to stdout, exit 0', async () => {
-      holder.client = makeMockApiClient({
-        getUsageSummary: async () => ({
-          period: { from: '2026-04-01', to: '2026-04-20' },
-          free_tier: [
-            {
-              model_id: 'qwen3-max',
-              quota: { remaining: 500_000, total: 1_000_000, unit: 'tokens', used_pct: 50 },
-            } as any,
-          ],
-          coding_plan: { subscribed: false },
-          token_plan: { subscribed: false },
-          pay_as_you_go: { models: [], total: { cost: 0, currency: 'USD' } },
-        }),
-      });
-      const r = await runCommand(buildSummary, ['usage', 'summary', '--format', 'text']);
-      expect(r.exitCode).toBeUndefined();
-      expect(r.stdout).toContain('qwen3-max');
-    });
+    expect(r.stderr).toBe('');
+    expect(output).not.toHaveProperty('token_plan_usage.request_count');
+    for (const key of ['free_tier', 'coding_plan', 'token_plan', 'balance', 'models'])
+      expect(output).not.toHaveProperty(key);
   });
-
-  describe('date range', () => {
-    it('rejects a reversed date range before querying usage', async () => {
-      const fetch = vi.spyOn(holder.client, 'getUsageSummary');
-      const result = await runCommand(buildSummary, [
+  it.each(['month', 'last-month', '14d'])(
+    'rejects unsupported period %s before authentication',
+    async (period) => {
+      const query = vi.spyOn(holder.client, 'getUsageConsumptionSummary');
+      const r = await runCommand(build, [
         'usage',
         'summary',
-        '--from',
-        '2026-11-29',
-        '--to',
-        '2026-11-28',
+        '--period',
+        period,
         '--format',
         'json',
       ]);
-
-      expect(result.exitCode).toBe(4);
-      expect(result.stdout).toBe('');
-      expect(JSON.parse(result.stderr).error.code).toBe('INVALID_RANGE');
-      expect(fetch).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      ['2026-03-01', '2026-03-31'],
-      ['2026-11-15', '2026-11'],
-    ])('passes the date range %s to %s through to the API client', async (from, to) => {
-      let captured: { from?: string; to?: string } = {};
-      holder.client = makeMockApiClient({
-        getUsageSummary: async (opts) => {
-          captured = { from: opts?.from, to: opts?.to };
-          return {
-            period: { from: opts?.from ?? '', to: opts?.to ?? '' },
-            free_tier: [],
-            coding_plan: { subscribed: false },
-            token_plan: { subscribed: false },
-            pay_as_you_go: { models: [], total: { cost: 0, currency: 'USD' } },
-          };
-        },
-      });
-      const r = await runCommand(buildSummary, [
-        'usage',
-        'summary',
-        '--from',
-        from,
-        '--to',
-        to,
-        '--format',
-        'json',
-      ]);
-      expect(r.exitCode).toBeUndefined();
-      expect(captured).toEqual({ from, to });
-    });
+      expect(r.exitCode).toBe(4);
+      expect(authSpy).not.toHaveBeenCalled();
+      expect(query).not.toHaveBeenCalled();
+    },
+  );
+  it.each(
+    [
+      ['--from', '2026-11-22'],
+      ['--from', '2026-11-22', '--to', '2026-11-23', '--period', 'week'],
+      ['--from', '2026-11-23T10:00:00+08:00', '--to', '2026-11-23T10:00:00+08:00'],
+    ].map((args) => ({ args })),
+  )('rejects invalid time selection before authentication $args', async ({ args }) => {
+    const r = await runCommand(build, ['usage', 'summary', ...args, '--format', 'json']);
+    expect(r.exitCode).toBe(4);
+    expect(authSpy).not.toHaveBeenCalled();
   });
-
-  // ── extended branches: text rendering and section variants ─────────
-  describe('text mode rendering', () => {
-    it('coding_plan section renders when subscribed', async () => {
-      holder.client = makeMockApiClient({
-        getUsageSummary: async () => ({
-          period: { from: '2026-04-01', to: '2026-04-20' },
-          free_tier: [],
-          coding_plan: {
-            subscribed: true,
-            plan: 'pro',
-            price: { amount: 50, currency: 'USD', cycle: 'monthly' },
-            included_models: ['qwen3.5-plus', 'qwen3-max'],
-            windows: {
-              per_5h: {
-                remaining: 800,
-                total: 1000,
-                used_pct: 20,
-                next_reset_at: '2026-04-21T00:00:00Z',
-              },
-              weekly: {
-                remaining: 4000,
-                total: 5000,
-                used_pct: 20,
-                next_reset_at: '2026-04-27T00:00:00Z',
-              },
-              monthly: {
-                remaining: 80000,
-                total: 100000,
-                used_pct: 20,
-                next_reset_at: '2026-05-01T00:00:00Z',
-              },
-            },
-          } as any,
-          token_plan: { subscribed: false },
-          pay_as_you_go: { models: [], total: { cost: 0, currency: 'USD' } },
-        }),
-      });
-      const r = await runCommand(buildSummary, ['usage', 'summary', '--format', 'text']);
-      expect(r.exitCode).toBeUndefined();
-      // Coding Plan title appears in text rendering
-      expect(r.stdout).toMatch(/Coding Plan|pro/i);
-    });
-
-    it('payg-only data → renders Pay-as-you-go section', async () => {
-      holder.client = makeMockApiClient({
-        getUsageSummary: async () => ({
-          period: { from: '2026-04-01', to: '2026-04-20' },
-          free_tier: [],
-          coding_plan: { subscribed: false },
-          token_plan: { subscribed: false },
-          pay_as_you_go: {
-            models: [
-              {
-                model_id: 'qwen3-max',
-                usage: { tokens: 12_000 },
-                cost: 0.12,
-                currency: 'USD',
-              },
-            ],
-            total: { cost: 0.12, currency: 'USD' },
-          },
-        }),
-      });
-      const r = await runCommand(buildSummary, ['usage', 'summary', '--format', 'text']);
-      expect(r.exitCode).toBeUndefined();
-      expect(r.stdout).toContain('qwen3-max');
-    });
-
-    it('all-three sections together → all model ids appear', async () => {
-      holder.client = makeMockApiClient({
-        getUsageSummary: async () => ({
-          period: { from: '2026-04-01', to: '2026-04-20' },
-          free_tier: [
-            {
-              model_id: 'qwen-free',
-              quota: {
-                remaining: 800_000,
-                total: 1_000_000,
-                unit: 'tokens',
-                used_pct: 20,
-                resetDate: null,
-              },
-            },
-          ],
-          coding_plan: {
-            subscribed: true,
-            plan: 'starter',
-            price: { amount: 20, currency: 'USD', cycle: 'monthly' },
-            included_models: ['qwen3-coder'],
-            windows: {
-              per_5h: {
-                remaining: 200,
-                total: 1000,
-                used_pct: 80,
-                next_reset_at: '2026-04-21T00:00:00Z',
-              },
-              weekly: {
-                remaining: 1000,
-                total: 5000,
-                used_pct: 80,
-                next_reset_at: '2026-04-27T00:00:00Z',
-              },
-              monthly: {
-                remaining: 5000,
-                total: 50000,
-                used_pct: 90,
-                next_reset_at: '2026-05-01T00:00:00Z',
-              },
-            },
-          } as any,
-          token_plan: { subscribed: false },
-          pay_as_you_go: {
-            models: [
-              { model_id: 'qwen-payg', usage: { tokens: 150 }, cost: 0.01, currency: 'USD' },
-            ],
-            total: { cost: 0.01, currency: 'USD' },
-          },
-        }),
-      });
-      const r = await runCommand(buildSummary, ['usage', 'summary', '--format', 'text']);
-      expect(r.exitCode).toBeUndefined();
-      expect(r.stdout).toContain('qwen-free');
-      expect(r.stdout).toContain('qwen-payg');
-    });
+  it.each(
+    [
+      ['--period', 'today'],
+      ['--period', 'yesterday'],
+      ['--from', '2026-11-22', '--to', '2026-11-22'],
+    ].map((args) => ({ args })),
+  )('preserves calendar selector provenance $args', async ({ args }) => {
+    const query = vi.spyOn(holder.client, 'getUsageConsumptionSummary');
+    await runCommand(build, ['usage', 'summary', ...args, '--format', 'json']);
+    expect(query.mock.calls[0][0].calendarRange).toBe(true);
   });
-
-  describe('error path', () => {
-    it('API client throws → exit 1, error to stderr', async () => {
-      holder.client = makeMockApiClient({
-        getUsageSummary: async () => {
-          throw new Error('boom');
-        },
-      });
-      const r = await runCommand(buildSummary, ['usage', 'summary', '--format', 'json']);
+  it('does not treat explicit midnight timestamps as a calendar selector', async () => {
+    const query = vi.spyOn(holder.client, 'getUsageConsumptionSummary');
+    await runCommand(build, [
+      'usage',
+      'summary',
+      '--from',
+      '2026-11-22T00:00:00+08:00',
+      '--to',
+      '2026-11-23T00:00:00+08:00',
+      '--format',
+      'json',
+    ]);
+    expect(query.mock.calls[0][0].calendarRange).toBe(false);
+  });
+  it.each(['pay_as_you_go', 'token_plan_usage'] as const)(
+    'preserves the other source when %s is unavailable and exits 1',
+    async (source) => {
+      const data = await sample();
+      data[source].data_status = 'unavailable';
+      data[source].collection_status = 'unavailable';
+      data.meta.data_status = 'partial';
+      data.meta.collection_status = 'partial';
+      holder.client = makeMockApiClient({ getUsageConsumptionSummary: async () => data });
+      const r = await runCommand(build, ['usage', 'summary', '--format', 'json']);
       expect(r.exitCode).toBe(1);
-      expect(r.stderr).toContain('boom');
-    });
+      expect(JSON.parse(r.stdout)).toEqual({
+        ...data,
+        token_plan_usage: {
+          ...data.token_plan_usage,
+          note: 'Not filtered by workspace; changing or omitting --workspace does not affect this data.',
+        },
+      });
+      const text = await runCommand(build, ['usage', 'summary', '--format', 'text']);
+      expect(text.exitCode).toBe(1);
+      expect(text.stdout.match(/Usage data is unavailable\./g)).toHaveLength(1);
+      expect(text.stdout).not.toContain('Overall status:');
+    },
+  );
+  it('renders full values and source-specific scope/range in text', async () => {
+    const data = await sample();
+    data.token_plan_usage.period = { ...data.token_plan_usage.period, timezone: 'Asia/Shanghai' };
+    data.token_plan_usage.as_of = null;
+    data.pay_as_you_go.as_of = null;
+    holder.client = makeMockApiClient({ getUsageConsumptionSummary: async () => data });
+    const r = await runCommand(build, ['usage', 'summary', '--format', 'text']);
+    expect(r.stdout).toContain('9007199254740993');
+    expect(r.stdout).toContain('Metric');
+    expect(r.stdout).toContain('Unit');
+    expect(r.stdout).toContain('Consumed');
+    expect(r.stdout).toMatch(/Total tokens\s+│\s+tokens\s+│\s+30000/);
+    expect(r.stdout).toMatch(/Uncached input tokens\s+│\s+tokens\s+│\s+5000/);
+    expect(r.stdout).toMatch(/Tokens\s+│\s+tokens\s+│\s+9007199254740993/);
+    expect(r.stdout).toMatch(/Media count\s+│\s+items\s+│\s+8/);
+    expect(r.stdout).toMatch(/API calls\s+│\s+calls\s+│\s+12/);
+    expect(r.stdout).toMatch(/images\s+│\s+-\s+│\s+N\/A/);
+    expect(r.stdout).toMatch(/calls\s+│\s+call\s+│\s+0/);
+    expect(r.stdout).toMatch(
+      /^Usage consumption summary =+\nPersonal Token Plan consumption ─+\n\d{4}-/,
+    );
+    expect(r.stdout).toMatch(/\n\nPAYG consumption ─+\n\d{4}-/);
+    const [personalText, paygText] = r.stdout.split('\n\nPAYG consumption');
+    expect(r.stdout.match(/Times: Asia\/Shanghai \(UTC\+8\)\./g)).toHaveLength(1);
+    expect(paygText).toMatch(/Notes?:[\s\S]*Times: Asia\/Shanghai/);
+    expect(personalText).not.toContain('Updated:');
+    expect(paygText).toContain('Updated: N/A');
+    expect(r.stdout).toContain('Workspace: ws-default / ap-southeast-1');
+    expect(r.stdout).toContain('Scope: individual / ap-southeast-1');
+    expect(r.stdout).toContain('benefit free-tier');
+    expect(r.stdout).not.toMatch(/Cost|Credits|Balance/);
+    expect(r.stdout).not.toContain(String.fromCharCode(27));
   });
-
-  // ── Ink rendering branches (table/TTY mode) ──────────────────────
-  // These tests exercise the local Ink components inside summary.tsx
-  // (UsageSummaryInk / FreeTierSection / CodingPlanSection / PayAsYouGoSection)
-  // by replacing renderWithInk with a real ink-testing-library render.
-  describe('Ink rendering (table mode)', () => {
-    it('renders all three sections (free_tier + payg + coding_plan)', async () => {
-      holder.client = makeMockApiClient({
-        getUsageSummary: async () => ({
-          period: { from: '2026-04-01', to: '2026-04-20' },
-          free_tier: [
-            {
-              model_id: 'qwen3-max',
-              quota: { remaining: 500_000, total: 1_000_000, unit: 'tokens', used_pct: 50 },
-            } as any,
-          ],
-          coding_plan: {
-            subscribed: true,
-            plan: 'pro',
-            price: { amount: 50, currency: 'USD', cycle: 'monthly' },
-            included_models: ['qwen3.5-plus'],
-            windows: {
-              per_5h: {
-                remaining: 800,
-                total: 1000,
-                used_pct: 20,
-                next_reset_at: '2026-04-21T00:00:00Z',
-              },
-              weekly: {
-                remaining: 4000,
-                total: 5000,
-                used_pct: 20,
-                next_reset_at: '2026-04-27T00:00:00Z',
-              },
-              monthly: {
-                remaining: 80000,
-                total: 100000,
-                used_pct: 20,
-                next_reset_at: '2026-05-01T00:00:00Z',
-              },
-            },
-          } as any,
-          token_plan: { subscribed: false },
-          pay_as_you_go: {
-            models: [
-              { model_id: 'qwen3-payg', usage: { tokens: 150 }, cost: 0.01, currency: 'USD' },
-            ],
-            total: { cost: 0.01, currency: 'USD' },
-          },
-        }),
-      });
-      const r = await runCommand(buildSummary, ['usage', 'summary', '--format', 'table']);
-      expect(r.exitCode).toBeUndefined();
-      expect(renderWithInkSpy).toHaveBeenCalledTimes(1);
-      const el = renderWithInkSpy.mock.calls[0][0];
-      // Element wraps a vm prop with all three sections present
-      expect(el.props.vm.freeTier).toBeTruthy();
-      expect(el.props.vm.payAsYouGo).toBeTruthy();
-      expect(el.props.vm.codingPlan).toBeTruthy();
-      // Verify rendered output contains key business data
-      const frame = lastRenderedFrame();
-      expect(frame).toBeDefined();
-      expect(frame).toContain('qwen3-max');
-      expect(frame).toContain('qwen3-payg');
+  it('does not output a successful result when both sources fail', async () => {
+    holder.client = makeMockApiClient({
+      getUsageConsumptionSummary: async () => {
+        throw new CliError({ code: 'AUTH_REQUIRED', message: 'Not authenticated.', exitCode: 2 });
+      },
     });
-
-    it('renders FreeTierSection with isFreeOnly row (mode=only / quota null)', async () => {
-      holder.client = makeMockApiClient({
-        getUsageSummary: async () => ({
-          period: { from: '2026-04-01', to: '2026-04-20' },
-          free_tier: [{ model_id: 'qwen-free-only', quota: null } as any],
-          coding_plan: { subscribed: false },
-          token_plan: { subscribed: false },
-          pay_as_you_go: { models: [], total: { cost: 0, currency: 'USD' } },
-        }),
-      });
-      const r = await runCommand(buildSummary, ['usage', 'summary', '--format', 'table']);
-      expect(r.exitCode).toBeUndefined();
-      expect(renderWithInkSpy).toHaveBeenCalledTimes(1);
-      // Verify rendered output includes the free-only model
-      const frame = lastRenderedFrame();
-      expect(frame).toBeDefined();
-      expect(frame).toContain('qwen-free-only');
+    const r = await runCommand(build, ['usage', 'summary', '--format', 'json']);
+    expect(r.exitCode).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(JSON.parse(r.stderr).error.code).toBe('AUTH_REQUIRED');
+  });
+  it('maps cancellation to 130 with no success JSON', async () => {
+    holder.client = makeMockApiClient({
+      getUsageConsumptionSummary: async () => {
+        throw new DOMException('Canceled', 'AbortError');
+      },
     });
-
-    it('renders FreeTierSection with hidden-count footer when >10 rows', async () => {
-      const manyRows = Array.from({ length: 12 }, (_, i) => ({
-        model_id: `qwen-free-${i}`,
-        quota: { remaining: 500, total: 1000, unit: 'tokens', used_pct: 50 },
-      })) as any[];
-      holder.client = makeMockApiClient({
-        getUsageSummary: async () => ({
-          period: { from: '2026-04-01', to: '2026-04-20' },
-          free_tier: manyRows,
-          coding_plan: { subscribed: false },
-          token_plan: { subscribed: false },
-          pay_as_you_go: { models: [], total: { cost: 0, currency: 'USD' } },
-        }),
-      });
-      const r = await runCommand(buildSummary, ['usage', 'summary', '--format', 'table']);
-      expect(r.exitCode).toBeUndefined();
-      expect(renderWithInkSpy).toHaveBeenCalledTimes(1);
-      const el = renderWithInkSpy.mock.calls[0][0];
-      expect(el.props.vm.freeTier.totalCount).toBe(12);
-    });
-
-    it('renders CodingPlanSection with empty includedModels', async () => {
-      holder.client = makeMockApiClient({
-        getUsageSummary: async () => ({
-          period: { from: '2026-04-01', to: '2026-04-20' },
-          free_tier: [],
-          coding_plan: {
-            subscribed: true,
-            plan: 'starter',
-            price: { amount: 20, currency: 'USD', cycle: 'monthly' },
-            included_models: [],
-            windows: {
-              per_5h: {
-                remaining: 200,
-                total: 1000,
-                used_pct: 80,
-                next_reset_at: '2026-04-21T00:00:00Z',
-              },
-              weekly: {
-                remaining: 1000,
-                total: 5000,
-                used_pct: 80,
-                next_reset_at: '2026-04-27T00:00:00Z',
-              },
-              monthly: {
-                remaining: 5000,
-                total: 50000,
-                used_pct: 90,
-                next_reset_at: '2026-05-01T00:00:00Z',
-              },
-            },
-          } as any,
-          token_plan: { subscribed: false },
-          pay_as_you_go: { models: [], total: { cost: 0, currency: 'USD' } },
-        }),
-      });
-      const r = await runCommand(buildSummary, ['usage', 'summary', '--format', 'table']);
-      expect(r.exitCode).toBeUndefined();
-      expect(renderWithInkSpy).toHaveBeenCalledTimes(1);
-      // Verify rendered output includes Coding Plan section data
-      const frame = lastRenderedFrame();
-      expect(frame).toBeDefined();
-      expect(frame).toMatch(/Coding Plan|starter/i);
-    });
-
-    it('renders PayAsYouGoSection isEmpty branch (subscribed=true gives codingPlan, payg empty)', async () => {
-      holder.client = makeMockApiClient({
-        getUsageSummary: async () => ({
-          period: { from: '2026-04-01', to: '2026-04-20' },
-          free_tier: [],
-          coding_plan: { subscribed: false },
-          token_plan: { subscribed: false },
-          pay_as_you_go: {
-            models: [],
-            total: { cost: 0, currency: 'USD' },
-          },
-        }),
-      });
-      const r = await runCommand(buildSummary, ['usage', 'summary', '--format', 'table']);
-      expect(r.exitCode).toBeUndefined();
-      // No sections triggered Ink (vm has no freeTier/payAsYouGo/codingPlan)
-      // but renderWithInk is still called with the bare UsageSummaryInk wrapper
-      expect(renderWithInkSpy).toHaveBeenCalledTimes(1);
-      // Verify rendered frame exists (empty state renders period header)
-      const frame = lastRenderedFrame();
-      expect(frame).toBeDefined();
-      expect(frame).toContain('2026-04-01');
-    });
-
-    it('renders PayAsYouGoSection with hidden-count footer when >10 rows', async () => {
-      const manyPayg = Array.from({ length: 12 }, (_, i) => ({
-        model_id: `qwen-payg-${i}`,
-        usage: { tokens: 150 },
-        cost: 0.01,
-        currency: 'USD',
-      }));
-      holder.client = makeMockApiClient({
-        getUsageSummary: async () => ({
-          period: { from: '2026-04-01', to: '2026-04-20' },
-          free_tier: [],
-          coding_plan: { subscribed: false },
-          token_plan: { subscribed: false },
-          pay_as_you_go: {
-            models: manyPayg,
-            total: { cost: 0.12, currency: 'USD' },
-          },
-        }),
-      });
-      const r = await runCommand(buildSummary, ['usage', 'summary', '--format', 'table']);
-      expect(r.exitCode).toBeUndefined();
-      expect(renderWithInkSpy).toHaveBeenCalledTimes(1);
-      const el = renderWithInkSpy.mock.calls[0][0];
-      expect(el.props.vm.payAsYouGo.totalCount).toBe(12);
-    });
-
-    it('renders only FreeTierSection (no payg, no coding) — single section path', async () => {
-      holder.client = makeMockApiClient({
-        getUsageSummary: async () => ({
-          period: { from: '2026-04-01', to: '2026-04-20' },
-          free_tier: [
-            {
-              model_id: 'qwen-only-ft',
-              quota: { remaining: 100, total: 1000, unit: 'tokens', used_pct: 90 },
-            } as any,
-          ],
-          coding_plan: { subscribed: false },
-          token_plan: { subscribed: false },
-          pay_as_you_go: { models: [], total: { cost: 0, currency: 'USD' } },
-        }),
-      });
-      const r = await runCommand(buildSummary, ['usage', 'summary', '--format', 'table']);
-      expect(r.exitCode).toBeUndefined();
-      expect(renderWithInkSpy).toHaveBeenCalledTimes(1);
-      // Verify rendered output includes the free-tier model
-      const frame = lastRenderedFrame();
-      expect(frame).toBeDefined();
-      expect(frame).toContain('qwen-only-ft');
-    });
+    const r = await runCommand(build, ['usage', 'summary', '--format', 'json']);
+    expect(r.exitCode).toBe(130);
+    expect(r.stdout).toBe('');
+  });
+  it('text retains every collected personal record beyond the interactive page size', async () => {
+    const data = await sample();
+    const initial = data.token_plan_usage.rows[0]!;
+    data.token_plan_usage.rows = Array.from({ length: 21 }, () => ({ ...initial }));
+    data.token_plan_usage.rows[20] = {
+      ...initial,
+      usage: [{ metric: 'last_record', unit: 'tokens', value: '12345678901234567890' }],
+    };
+    holder.client = makeMockApiClient({ getUsageConsumptionSummary: async () => data });
+    const result = await runCommand(build, ['usage', 'summary', '--format', 'text']);
+    expect(result.exitCode ?? 0).toBe(0);
+    expect(result.stdout).toMatch(/last_record\s+│\s+tokens\s+│\s+12345678901234567890/);
+    expect(result.stdout).toContain('Showing 21 of 21');
+    expect(result.stdout).toContain('Page 1/1');
+    expect(result.stdout).not.toContain(String.fromCharCode(27));
   });
 });

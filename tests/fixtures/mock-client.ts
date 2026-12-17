@@ -1,4 +1,14 @@
 import type {
+  UsageConsumptionLogsOptions,
+  UsageConsumptionLogsResponse,
+  UsageConsumptionSummaryOptions,
+  UsageConsumptionSummaryResponse,
+  UsagePaygOptions,
+  UsagePaygResponse,
+  UsageConsumptionBreakdownOptions,
+  UsageConsumptionBreakdownResponse,
+} from '../../src/types/usage-consumption.js';
+import type {
   ApiClient,
   ListModelsOptions,
   UsageSummaryOptions,
@@ -110,6 +120,100 @@ export class MockApiClient implements ApiClient {
 
     const models = matched.map(toListModel);
     return { models, total: models.length };
+  }
+
+  async getUsagePayg(options: UsagePaygOptions): Promise<UsagePaygResponse> {
+    const period = {
+      from: options.range.from,
+      to: options.range.to,
+      timezone: options.range.timezone,
+    };
+    const scope = { type: 'workspace' as const, id: 'ws-default' };
+    const meta = {
+      as_of: null,
+      data_status: 'empty' as const,
+      collection_status: 'complete' as const,
+      warnings: [],
+    };
+    return {
+      period,
+      filters: {
+        models: options.models ?? [],
+        sortField: options.sortField ?? 'callCount',
+        sortOrder: options.sortOrder ?? 'desc',
+      },
+      models: [],
+      total: { period, scope, usage: [], raw_usage: [], meta },
+      totalCount: 0,
+      page: options.page ?? 1,
+      pageSize: options.pageSize ?? 10,
+      maxResults: options.pageSize ?? 10,
+      hasMore: false,
+      meta,
+    };
+  }
+  async getUsageConsumptionBreakdown(
+    options: UsageConsumptionBreakdownOptions,
+  ): Promise<UsageConsumptionBreakdownResponse> {
+    const data = await this.getUsagePayg({ range: options.range });
+    return {
+      period: data.period,
+      scope: data.total.scope,
+      model_id: options.model,
+      granularity: options.granularity ?? 'day',
+      stepSeconds:
+        options.granularity === 'minute' ? 60 : options.granularity === 'hour' ? 3600 : 86400,
+      rows: [],
+      total: data.total,
+      meta: data.meta,
+    };
+  }
+
+  async getUsageConsumptionSummary(
+    options: UsageConsumptionSummaryOptions,
+  ): Promise<UsageConsumptionSummaryResponse> {
+    const data = await this.getUsagePayg({ range: options.range });
+    return {
+      period: data.period,
+      pay_as_you_go: {
+        ...data.total.meta,
+        period: data.period,
+        scope: { kind: 'workspace', region: 'ap-southeast-1', id: 'ws-default' },
+        usage: data.total.usage,
+        raw_usage: data.total.raw_usage,
+      },
+      token_plan_usage: {
+        ...data.meta,
+        period: data.period,
+        scope: { kind: 'individual', region: 'ap-southeast-1', id: null },
+        granularity: 'day',
+        stepSeconds: 86400,
+        rows: [],
+      },
+      meta: data.meta,
+      note: 'For free quota use qwencloud benefit free-tier.',
+    };
+  }
+
+  async getUsageConsumptionLogs(
+    options: UsageConsumptionLogsOptions,
+  ): Promise<UsageConsumptionLogsResponse> {
+    const data = await this.getUsagePayg({ range: options.range });
+    return {
+      period: data.period,
+      scope: { kind: 'workspace', region: 'ap-southeast-1', id: 'ws-default' },
+      filters: {
+        models: options.models ?? [],
+        statusCodeTypes: [],
+        requestId: options.requestId ?? null,
+      },
+      totalCount: 0,
+      page: options.page ?? 1,
+      pageSize: options.pageSize ?? 10,
+      hasMore: false,
+      items: [],
+      meta: data.meta,
+    };
   }
 
   async getUsageSummary(_options?: UsageSummaryOptions): Promise<UsageSummaryResponse> {

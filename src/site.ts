@@ -78,8 +78,8 @@ export const site = {
     enableTokenPlan: true,
     enableCodingPlan: true,
     customHeaders: {},
-    cdnBaseUrl: 'https://alioth-intl.alicdn.com/model-mapping',
-    modelOfflineUrl: 'https://alioth-intl.alicdn.com/model/prod/model-offline.json',
+    cdnBaseUrl: 'https://promotion.alcasset.com/model-mapping',
+    modelOfflineUrl: 'https://promotion.alcasset.com/model/prod/model-offline.json',
     tokenPlanCommodityCodes: {
       teams: 'sfm_tokenplanteams_dp_intl',
       personal: 'sfm_tokenplanpersonal_dp_intl',

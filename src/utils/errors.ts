@@ -1,3 +1,4 @@
+/** Classify command failures and render the selected output format. */
 import { EXIT_CODES, type ExitCode } from './exit-codes.js';
 import { flushDebugReport } from '../api/debug-buffer.js';
 import { loginCommand } from './runtime-mode.js';
@@ -249,8 +250,16 @@ export function isGatewayAuthenticationError(error: unknown): boolean {
  * buckets, renders it according to the active output format, then throws
  * HandledError so the bin entry point can set process.exitCode without
  * duplicating output.
+ * @param error Failure reported by a command.
+ * @param format Active output format.
+ * @param options Opt in to exit codes for gateway JSON without changing legacy commands.
+ * @throws HandledError with the corresponding process exit status.
  */
-export function handleError(error: unknown, format: 'json' | 'table' | 'text'): never {
+export function handleError(
+  error: unknown,
+  format: 'json' | 'table' | 'text',
+  options: { includeGatewayExitCode?: boolean } = {},
+): never {
   flushDebugReport();
 
   if ((error as { code?: string })?.code === 'repl.exit.intercepted') throw error;
@@ -270,6 +279,7 @@ export function handleError(error: unknown, format: 'json' | 'table' | 'text'): 
     const hint = shape.hint ?? lookupHint(code, message);
     if (format === 'json') {
       const payload: Record<string, unknown> = { type: 'business', code, message };
+      if (options.includeGatewayExitCode) payload.exit_code = EXIT_CODES.GENERAL_ERROR;
       if (hint) payload.hint = hint;
       process.stderr.write(JSON.stringify({ error: payload }, null, 2) + '\n');
     } else {
@@ -287,9 +297,9 @@ export function handleError(error: unknown, format: 'json' | 'table' | 'text'): 
       shape.code ?? (nameOf(error) === 'GatewayShapeError' ? 'SHAPE_ERROR' : 'GATEWAY_ERROR');
     const message = shape.message ?? '';
     if (format === 'json') {
-      process.stderr.write(
-        JSON.stringify({ error: { type: 'gateway', code, message } }, null, 2) + '\n',
-      );
+      const payload: Record<string, unknown> = { type: 'gateway', code, message };
+      if (options.includeGatewayExitCode) payload.exit_code = EXIT_CODES.GENERAL_ERROR;
+      process.stderr.write(JSON.stringify({ error: payload }, null, 2) + '\n');
     } else {
       process.stderr.write(styledLine('Gateway error', message) + '\n');
     }

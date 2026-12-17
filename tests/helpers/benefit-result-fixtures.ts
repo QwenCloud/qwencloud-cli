@@ -79,7 +79,7 @@ export function statusResult(overrides: Partial<StatusResult> = {}): StatusResul
         switchReason: null,
       },
     ],
-    summary: { models: 1, on: 0, off: 1, unknown: 0 },
+    summary: { models: 1, modelCount: 1, settingCount: 1, on: 0, off: 1, unknown: 0 },
     filters: { model: null },
     collectionCompleteness: 'complete',
     diagnostics: [],

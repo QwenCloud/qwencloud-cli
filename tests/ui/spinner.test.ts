@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { withSpinner } from '../../src/ui/spinner.js';
+import { visibleWidth } from '../../src/ui/textWrap.js';
 
 describe('withSpinner', () => {
   let writeSpy: any;
@@ -45,6 +46,33 @@ describe('withSpinner', () => {
     expect(workFn).toHaveBeenCalledOnce();
     // Line cleared at the end
     expect(writeSpy).toHaveBeenCalledWith('\r\x1b[K');
+  });
+
+  it('keeps spinner frames on one line when a terminal shrinks', async () => {
+    vi.useFakeTimers();
+    const columns = Object.getOwnPropertyDescriptor(process.stdout, 'columns');
+    const setColumns = (value: number) =>
+      Object.defineProperty(process.stdout, 'columns', { value, configurable: true });
+    const label = 'Fetching PAYG consumption time series · 正在查询';
+    try {
+      setColumns(80);
+      const pending = withSpinner(label, () => new Promise((resolve) => setTimeout(resolve, 500)));
+      expect(writeSpy.mock.lastCall![0]).toContain(label);
+      for (const width of [42, 14, 4]) {
+        setColumns(width);
+        await vi.advanceTimersByTimeAsync(80);
+        const frame = writeSpy.mock.lastCall![0];
+        expect(frame.startsWith('\r\x1b[J')).toBe(true);
+        expect(frame.endsWith('\r')).toBe(true);
+        expect(visibleWidth(frame)).toBeLessThan(width);
+      }
+      await vi.advanceTimersByTimeAsync(500);
+      await pending;
+      expect(writeSpy.mock.lastCall![0]).toBe('\r\x1b[K');
+    } finally {
+      if (columns) Object.defineProperty(process.stdout, 'columns', columns);
+      else Reflect.deleteProperty(process.stdout, 'columns');
+    }
   });
 
   it('clears spinner even on error', async () => {

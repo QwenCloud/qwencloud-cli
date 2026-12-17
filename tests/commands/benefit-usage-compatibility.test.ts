@@ -12,8 +12,6 @@ vi.mock('../../src/auth/credentials.js', () => ({
 
 const NOTE =
   'For current model free quotas and free quota only settings, use qwencloud benefit free-tier.';
-const DEPRECATION_MESSAGE =
-  'qwencloud usage free-tier is deprecated and will be removed in a future release. Use qwencloud benefit free-tier instead.';
 const summary: UsageSummaryResponse = {
   period: { from: '2026-11-01', to: '2026-11-09' },
   free_tier: [
@@ -81,38 +79,42 @@ const summary: UsageSummaryResponse = {
 
 function fixture(value: UsageSummaryResponse = summary) {
   const getUsageSummary = vi.fn<ApiClient['getUsageSummary']>().mockResolvedValue(value);
-  const client = makeMockApiClient({ getUsageSummary });
+  const getUsageConsumptionSummary = vi
+    .fn<ApiClient['getUsageConsumptionSummary']>()
+    .mockImplementation(async (options) => ({
+      ...(await makeMockApiClient().getUsageConsumptionSummary(options)),
+      note: NOTE,
+    }));
+  const client = makeMockApiClient({ getUsageSummary, getUsageConsumptionSummary });
   const getClient = vi.fn(async () => client);
   return {
+    getClient,
     getUsageSummary,
+    getUsageConsumptionSummary,
     run: (args: string[]) =>
       runCommand((program) => registerUsageCommands(program, getClient), args),
   };
 }
 
 describe('benefit entry compatibility with existing usage', () => {
-  it('adds the note while preserving every existing summary field and number type', async () => {
+  it('keeps Benefit discovery on the new consumption summary without old financial sources', async () => {
     const test = fixture();
-    const result = await test.run([
-      'usage',
-      'summary',
-      '--from',
-      '2026-11-01',
-      '--to',
-      '2026-11-09',
-      '--format',
-      'json',
-    ]);
+    const result = await test.run(['usage', 'summary', '--period', '6h', '--format', 'json']);
     expect(result.exitCode ?? 0).toBe(0);
-    expect(JSON.parse(result.stdout)).toEqual({ ...summary, note: NOTE });
-    expect(test.getUsageSummary).toHaveBeenCalledTimes(1);
-    expect(test.getUsageSummary.mock.calls[0]?.[0]).toMatchObject({
-      from: '2026-11-01',
-      to: '2026-11-09',
-    });
+    const data = JSON.parse(result.stdout);
+    expect(data.note).toBe(NOTE);
+    expect(data).toHaveProperty('pay_as_you_go.usage');
+    expect(data).toHaveProperty('token_plan_usage.rows');
+    expect(data).not.toHaveProperty('free_tier');
+    expect(data).not.toHaveProperty('coding_plan');
+    expect(data).not.toHaveProperty('token_plan');
+    expect(test.getUsageSummary).not.toHaveBeenCalled();
+    expect(test.getUsageConsumptionSummary).toHaveBeenCalledTimes(1);
+    const options = test.getUsageConsumptionSummary.mock.calls[0][0];
+    expect(options.range.endTime - options.range.startTime).toBe(6 * 3600000);
   });
 
-  it('keeps the old free-tier JSON shape, null quota, and old date request', async () => {
+  it('rejects old Free Tier date flags without resolving a client', async () => {
     const test = fixture();
     const result = await test.run([
       'usage',
@@ -124,28 +126,26 @@ describe('benefit entry compatibility with existing usage', () => {
       '--format',
       'json',
     ]);
-    expect(result.exitCode ?? 0).toBe(0);
-    expect(JSON.parse(result.stdout)).toEqual({
-      free_tier: summary.free_tier,
-      note: DEPRECATION_MESSAGE,
-    });
-    expect(test.getUsageSummary).toHaveBeenCalledTimes(1);
-    expect(test.getUsageSummary.mock.calls[0]?.[0]).toMatchObject({
-      from: '2026-11-01',
-      to: '2026-11-09',
-    });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain("unknown option '--from'");
+    expect(test.getClient).not.toHaveBeenCalled();
+    expect(test.getUsageSummary).not.toHaveBeenCalled();
   });
 
   it.each(['free-tier', 'summary'])(
-    'keeps a normal empty %s success discoverable',
+    'keeps the expected %s result discoverable without old quota objects',
     async (leaf) => {
       const test = fixture({ ...summary, free_tier: [] });
       const result = await test.run(['usage', leaf, '--format', 'json']);
       expect(result.exitCode ?? 0).toBe(0);
-      expect(JSON.parse(result.stdout)).toMatchObject({
-        free_tier: [],
-        note: leaf === 'free-tier' ? DEPRECATION_MESSAGE : NOTE,
-      });
+      expect(JSON.parse(result.stdout)).toMatchObject(
+        leaf === 'free-tier'
+          ? {
+              note: 'usage free-tier is deprecated and will be removed in a future stable release, please apply `qwencloud benefit free-tier` instead.',
+            }
+          : { meta: { data_status: 'empty' }, note: NOTE },
+      );
     },
   );
 
@@ -153,24 +153,36 @@ describe('benefit entry compatibility with existing usage', () => {
     const test = fixture();
     const result = await test.run(['usage', leaf, '--format', 'text']);
     expect(result.exitCode ?? 0).toBe(0);
-    const note = leaf === 'free-tier' ? `Note: ${DEPRECATION_MESSAGE}` : NOTE;
+    const note =
+      leaf === 'free-tier'
+        ? 'usage free-tier is deprecated and will be removed in a future stable release, please apply `qwencloud benefit free-tier` instead.'
+        : NOTE;
     expect(result.stdout.split(note)).toHaveLength(2);
-    if (leaf === 'free-tier') expect(result.stdout.trimEnd().endsWith(note)).toBe(true);
   });
 
   it.each(['free-tier', 'summary'])(
-    'preserves the typed %s failure without any note or success object',
+    'distinguishes %s migration guidance from a query failure',
     async (leaf) => {
       const test = fixture();
-      test.getUsageSummary.mockRejectedValue(
+      (leaf === 'summary'
+        ? test.getUsageConsumptionSummary
+        : test.getUsageSummary
+      ).mockRejectedValue(
         new CliError({ code: 'NETWORK_ERROR', message: 'Request unavailable', exitCode: 3 }),
       );
       const result = await test.run(['usage', leaf, '--format', 'json']);
-      expect(result.exitCode).toBe(3);
-      expect(result.stdout).toBe('');
-      expect(JSON.parse(result.stderr)).toMatchObject({ error: { code: 'NETWORK_ERROR' } });
-      expect(result.stderr).not.toContain(NOTE);
-      expect(result.stderr).not.toContain(DEPRECATION_MESSAGE);
+      if (leaf === 'free-tier') {
+        expect(result.exitCode ?? 0).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual({
+          note: 'usage free-tier is deprecated and will be removed in a future stable release, please apply `qwencloud benefit free-tier` instead.',
+        });
+        expect(test.getClient).not.toHaveBeenCalled();
+      } else {
+        expect(result.exitCode).toBe(3);
+        expect(result.stdout).toBe('');
+        expect(JSON.parse(result.stderr)).toMatchObject({ error: { code: 'NETWORK_ERROR' } });
+        expect(result.stderr).not.toContain(NOTE);
+      }
     },
   );
 });

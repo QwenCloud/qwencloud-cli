@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { EventEmitter } from 'events';
+import { PassThrough } from 'node:stream';
 
 // The vi.mock factory is hoisted above the imports, so the spies it references
 // must be created inside vi.hoisted to exist by the time the factory runs.
@@ -251,6 +252,83 @@ describe('confirmPrompt — active interface reuse (REPL path)', () => {
     Object.defineProperty(process.stdin, 'isTTY', { value: originalIsTTY, writable: true });
     Object.defineProperty(process.stdout, 'isTTY', { value: originalStdoutIsTTY, writable: true });
     clearActivePromptInterface();
+  });
+
+  it.each(['close', 'SIGINT'] as const)(
+    'cancels an active REPL confirmation on %s',
+    async (event) => {
+      const { createInterface } = await vi.importActual<typeof import('readline')>('readline');
+      const rl = createInterface({ input: new PassThrough(), output: new PassThrough() });
+      setActivePromptInterface(rl);
+
+      try {
+        const answer = confirmPrompt('Close ticket?');
+        if (event === 'close') rl.close();
+        else rl.emit('SIGINT');
+        await expect(answer).resolves.toBe(false);
+      } finally {
+        rl.close();
+      }
+    },
+  );
+
+  it.each([false, true])(
+    'delivers the next line after native readline Ctrl+C with external signal %s',
+    async (withSignal) => {
+      const { createInterface } = await vi.importActual<typeof import('readline')>('readline');
+      const input = new PassThrough();
+      const output = new PassThrough();
+      const rl = createInterface({ input, output, terminal: true });
+      const onLine = vi.fn();
+      const onClose = vi.fn();
+      rl.on('line', onLine);
+      rl.on('close', onClose);
+      setActivePromptInterface(rl);
+
+      try {
+        const options = withSignal ? { signal: new AbortController().signal } : undefined;
+        const answer = confirmPrompt('Close ticket?', options);
+        const settled = withSignal
+          ? expect(answer).rejects.toMatchObject({ code: 'USER_INTERRUPT', exitCode: 130 })
+          : expect(answer).resolves.toBe(false);
+        input.write('\u0003');
+        await settled;
+
+        expect(onClose).not.toHaveBeenCalled();
+        input.write('help\r');
+        expect(onLine.mock.calls).toEqual([['help']]);
+      } finally {
+        rl.close();
+        input.destroy();
+        output.destroy();
+      }
+    },
+  );
+
+  it('accepts a native readline answer and then delivers the next command', async () => {
+    const { createInterface } = await vi.importActual<typeof import('readline')>('readline');
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const rl = createInterface({ input, output, terminal: true });
+    const onLine = vi.fn();
+    const onClose = vi.fn();
+    rl.on('line', onLine);
+    rl.on('close', onClose);
+    setActivePromptInterface(rl);
+
+    try {
+      const answer = confirmPrompt('Close ticket?');
+      input.write('y\r');
+      await expect(answer).resolves.toBe(true);
+
+      expect(onClose).not.toHaveBeenCalled();
+      input.write('help\r');
+      expect(onLine.mock.calls).toEqual([['help']]);
+    } finally {
+      rl.close();
+      input.destroy();
+      output.destroy();
+    }
   });
 
   it('reuses the registered interface: calls its question once with the message', async () => {

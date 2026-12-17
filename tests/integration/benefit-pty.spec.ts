@@ -14,8 +14,7 @@ with tempfile.TemporaryDirectory(dir=os.path.dirname(fixture), prefix='.benefit-
         fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', 45, 160, 0, 0))
         env = {'PATH': os.environ['PATH'], 'HOME': home, 'XDG_CONFIG_HOME': home,
                'XDG_CACHE_HOME': home, 'TMPDIR': home, 'TERM': 'xterm-256color',
-               'QIANWEN_KEYRING': 'off', 'QWENCLOUD_KEYRING': 'off',
-               'QIANWEN_TELEMETRY': '0', 'QWENCLOUD_TELEMETRY': '0', 'TSX_DISABLE_CACHE': '1'}
+               'QWENCLOUD_KEYRING': 'off', 'QWENCLOUD_TELEMETRY': '0', 'TSX_DISABLE_CACHE': '1'}
         os.execve(node, [node, '--import', 'tsx', fixture, mode, phase], env)
     log = bytearray()
     status = None
@@ -171,13 +170,22 @@ describe.skipIf(process.platform === 'win32')('offline Benefit in a real PTY', (
     expect(after).toContain('[fixture:next-command-ran]');
   }, 20_000);
 
-  it('keeps the legacy table and migration note on its current page when only height becomes insufficient', () => {
+  it('renders the complete current PAYG page when the terminal height becomes insufficient', () => {
     const { exit, after } = runPty('usage', 'open');
     const output = mainScreen(after);
     expect(exit).toBe(0);
-    expect(output).toMatch(/^[ \t]*Model +│ +Remaining +│ +Total +│ +Quota Left[ \t]*$/m);
-    expect(output).toContain('Page 2/2 (18 items)');
-    expect(output.match(/\blegacy-\d{2}\b/gu)).toEqual(['legacy-03', 'legacy-02', 'legacy-01']);
-    expect(output.match(/is deprecated[^\n]*benefit free-tier/gu)).toHaveLength(1);
+    expect(output).toContain('Page 2/2 | Page size 10 | Showing 8 of 18 | Has more: no');
+    expect(output.match(/\bpayg-\d{2}\b/gu)).toEqual([
+      'payg-11',
+      'payg-12',
+      'payg-13',
+      'payg-14',
+      'payg-15',
+      'payg-16',
+      'payg-17',
+      'payg-18',
+    ]);
+    expect(output).toMatch(/Total\s+Tokens\s+─+\s+3600/);
+    expect(output).toContain('The current page is shown in full.');
   }, 20_000);
 });

@@ -235,20 +235,22 @@ describe('Base transport derived authorization and request lifecycle', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it('redacts complete derived and root tokens from HTTP debug output', async () => {
+  it('redacts credentials and full download URLs before truncating HTTP debug output', async () => {
     vi.stubEnv('DEBUG_HTTP', '1');
     vi.resetModules();
     const { createBaseClient: createDebugClient } = await import('../../src/api/base-client.js');
     const { flushDebugReport } = await import('../../src/api/debug-buffer.js');
+    const response = {
+      cliAccessToken: 'mock-derived-credential',
+      access_token: 'mock-root-credential',
+      data: {
+        dataDownloadUrl: `https://mock-download.test.qwencloud.com/private-path?${'x'.repeat(8192)}`,
+        marker: 'public-response-marker',
+      },
+    };
     vi.stubGlobal(
       'fetch',
-      vi.fn(
-        async () =>
-          new Response(
-            '{"cliAccessToken":"mock-derived-credential","access_token":"mock-root-credential"}',
-            { status: 200 },
-          ),
-      ),
+      vi.fn(async () => Response.json(response)),
     );
     const logs: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => {
@@ -269,12 +271,12 @@ describe('Base transport derived authorization and request lifecycle', () => {
     });
     flushDebugReport();
 
-    expect(result).toEqual({
-      cliAccessToken: 'mock-derived-credential',
-      access_token: 'mock-root-credential',
-    });
+    expect(result).toEqual(response);
     expect(logs.length).toBeGreaterThan(0);
-    expect(logs.join('\n')).not.toContain('mock-derived-credential');
-    expect(logs.join('\n')).not.toContain('mock-root-credential');
+    const report = logs.join('\n');
+    expect(report).not.toContain('mock-derived-credential');
+    expect(report).not.toContain('mock-root-credential');
+    expect(report).not.toMatch(/mock-download|private-path|x{32}/);
+    expect(report).toContain('public-response-marker');
   });
 });

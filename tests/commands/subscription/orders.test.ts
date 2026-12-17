@@ -6,6 +6,7 @@
  * empty JSON array in text mode.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import React from 'react';
 import { runCommand } from '../../helpers/run-command.js';
 import {
   renderInkForTest,

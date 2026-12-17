@@ -4,6 +4,7 @@
  * Supports flat-parameter protocol (callFlatApi) and envelope protocol
  * (callEnvelopeApi). Errors are normalized into typed Error instances.
  */
+import { TELEMETRY_APIS, unwrapTelemetryResponse } from './adapters/telemetry-adapter.js';
 import {
   createBaseClient,
   HttpResponseError,
@@ -151,6 +152,7 @@ export interface CallCsDataApiOptions<T> {
 }
 
 export interface CallEnvelopeApiOptions {
+  responseMode?: 'telemetry';
   api: string;
   data: Record<string, unknown>;
   /** Request-local region, paired with its console site. */
@@ -249,6 +251,11 @@ export function createApiClient(opts?: CreateApiClientOptions): ApiClient {
     },
 
     async callEnvelopeApi<T>(input: CallEnvelopeApiOptions): Promise<T> {
+      if (
+        input.responseMode !== undefined &&
+        (input.responseMode !== 'telemetry' || !TELEMETRY_APIS.has(input.api))
+      )
+        throw new GatewayShapeError('Unsupported telemetry response mode');
       const envelopePayload = buildEnvelopePayload({
         api: input.api,
         data: input.data,
@@ -279,6 +286,7 @@ export function createApiClient(opts?: CreateApiClientOptions): ApiClient {
       // .data payload are missing, but does NOT throw for empty/non-success
       // ret; we surface those here as standard Error instances.
       try {
+        if (input.responseMode === 'telemetry') return unwrapTelemetryResponse(raw, input.api) as T;
         const result = unwrapResponse<T>('B', raw);
         const business = result.business;
         if (!business) {

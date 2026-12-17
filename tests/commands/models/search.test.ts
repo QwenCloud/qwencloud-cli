@@ -311,3 +311,73 @@ describe('models search — JSON-only flag auto-promotion (TTY)', () => {
     expect(renderedFrames.join('\n')).toContain('qwen-output-only');
   });
 });
+
+describe('short terminal model results', () => {
+  it('prints the full requested page without starting an interactive view at seven rows', async () => {
+    const { render } = await import('ink-testing-library');
+    const { renderWithInk } = await import('../../../src/ui/render.js');
+    const frames: string[] = [];
+    vi.mocked(renderWithInk).mockImplementation(async (element) => {
+      const view = render(element);
+      frames.push(view.lastFrame() ?? '');
+      view.unmount();
+    });
+    const properties = [
+      [process.stdin, 'isTTY'],
+      [process.stdout, 'isTTY'],
+      [process.stdout, 'rows'],
+      [process.stdout, 'columns'],
+    ] as const;
+    const originals = properties.map(([stream, key]) =>
+      Object.getOwnPropertyDescriptor(stream, key),
+    );
+    const models = [
+      'first-page-a',
+      'first-page-b',
+      'chosen-page-a',
+      'chosen-page-b',
+      'next-page-a',
+    ].map((id) => makeModel({ id, pricing: { tiers: [] } }));
+    const query = vi.fn(async () => ({ models, total: 5 }));
+    holder.client = makeMockApiClient({
+      searchModels: query,
+      fetchQuotasForModels: async (rows) => rows,
+    });
+    try {
+      properties.forEach(([stream, key], index) => {
+        Object.defineProperty(stream, key, {
+          configurable: originals[index]?.configurable ?? true,
+          writable: originals[index]?.writable ?? true,
+          value: [true, true, 7, 160][index],
+        });
+      });
+      const result = await runCommand(setupCmd, [
+        'models',
+        'search',
+        'chosen',
+        '--page',
+        '2',
+        '--per-page',
+        '2',
+        '--format',
+        'table',
+      ]);
+      expect(result.exitCode).toBeUndefined();
+      expect(mockRenderInteractive).not.toHaveBeenCalled();
+      expect(renderWithInk).toHaveBeenCalledOnce();
+      expect(query).toHaveBeenCalledOnce();
+      const output = frames.join('\n');
+      expect(output).toContain('chosen-page-a');
+      expect(output).toContain('chosen-page-b');
+      expect(output).not.toContain('first-page-a');
+      expect(output).not.toContain('next-page-a');
+    } finally {
+      vi.mocked(renderWithInk).mockReset();
+      properties.forEach(([stream, key], index) => {
+        const original = originals[index];
+        if (original) Object.defineProperty(stream, key, original);
+        else Reflect.deleteProperty(stream, key);
+      });
+    }
+  });
+});

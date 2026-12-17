@@ -11,7 +11,7 @@ import {
 import type { ResolvedFormat } from '../../types/config.js';
 import { ensureAuthenticated } from '../../auth/credentials.js';
 import { getEffectiveConfig } from '../../config/manager.js';
-import { publicBenefitResult } from '../../output/benefit-json.js';
+import { groupModelChanges, publicBenefitResult } from '../../output/benefit-json.js';
 import { outputJSON, resolveFormatFromCommand } from '../../output/format.js';
 import { renderBenefitText } from '../../output/text/benefit.js';
 import { BenefitTable } from '../../ui/BenefitTable.js';
@@ -22,6 +22,7 @@ import {
   benefitPageLabel,
 } from '../../ui/benefitLayout.js';
 import { renderInteractive } from '../../ui/render.js';
+import { hasInteractiveTableHeight } from '../../ui/useTerminalSize.js';
 import { beginCommandInterrupt, interruptActiveCommand } from '../../utils/command-interrupt.js';
 import { canConfirmInteractively, confirmPrompt } from './confirm.js';
 import { CliError, handleError, invalidArgError } from '../../utils/errors.js';
@@ -133,7 +134,13 @@ async function emit<
       outputJSON(action === 'coupon' ? pageData : publicBenefitResult(pageData));
     }
   } else if (format === 'table' && process.stdout.isTTY) {
-    if (rows.length && process.stdin.isTTY && !completeSinglePage && !signal.aborted) {
+    if (
+      rows.length &&
+      process.stdin.isTTY &&
+      hasInteractiveTableHeight() &&
+      !completeSinglePage &&
+      !signal.aborted
+    ) {
       let staticPage: number | undefined;
       await renderInteractive(
         <BenefitTable
@@ -268,7 +275,8 @@ const switchStateHelp = [
 ].join('\n');
 const switchHelp =
   'Set the "Free quota only" switch for one model, a batch of models, or all models at once. This corresponds to the "Free quota only" toggle in the console.';
-const switchModelHelp = 'Apply to a single model.\nFormat: model code (case-sensitive).';
+const switchModelHelp =
+  'Apply to the eligible settings of a single model.\nFormat: model code (case-sensitive).';
 const switchBatchHelp = [
   'Apply to multiple models.',
   'Format: comma-separated model codes, no spaces',
@@ -276,7 +284,7 @@ const switchBatchHelp = [
   'Repeatable: --models a,b --models c.',
 ].join('\n');
 const confirmHelp =
-  'Required for --models or --all in non-interactive mode. In an interactive terminal, skips the confirmation prompt.';
+  'Skip confirmation. Required in non-interactive mode for --models, --all, and model changes with multiple free quota instances.';
 const couponStatusHelp = [
   'Filter by coupon status. One of:',
   '  active           valid now, balance > 0',
@@ -459,11 +467,23 @@ export function registerBenefitCommands(program: Command, getClient: ClientFacto
         all: options.all === true,
         signal,
       });
+      const changingSingleModel = plan.scope === 'model' && plan.templateCodes.length > 0;
+      const hasMultipleInstances =
+        changingSingleModel &&
+        plan.before.instances.filter(
+          ({ templateCode }) =>
+            templateCode && plan.targets.some((target) => target.templateCode === templateCode),
+        ).length > 1;
       if (
-        plan.scope !== 'model' &&
         !options.confirm &&
-        (plan.scope === 'all' || plan.templateCodes.length > 0)
+        (hasMultipleInstances ||
+          plan.scope === 'all' ||
+          (plan.scope === 'models' && plan.templateCodes.length > 0))
       ) {
+        if (hasMultipleInstances && !canConfirmInteractively())
+          throw invalidArgError(
+            'Changes for a model with multiple free quota instances require --confirm outside an interactive terminal.',
+          );
         const warning =
           target === 'off'
             ? ' Pay-as-you-go usage may continue after free quota is exhausted.'
@@ -471,8 +491,10 @@ export function registerBenefitCommands(program: Command, getClient: ClientFacto
         let prompt: string;
         if (plan.scope === 'all') {
           prompt = `This will turn Free quota only ${target} for all models on your account that support this change.${warning} Continue> [y/N]`;
+        } else if (hasMultipleInstances) {
+          prompt = `This model has multiple free quota instances. This will turn Free quota only ${target} for this model.${warning} Continue? [y/N]`;
         } else {
-          prompt = `Apply ${target} to ${plan.requestedModels.length} selected models. Unresolved models will be reported as failures without being submitted.${warning} Continue? [y/N]`;
+          prompt = `Apply ${target} to ${plan.requestedModels.length} selected models. Only eligible settings will be submitted.${warning} Continue? [y/N]`;
         }
         const confirmed = await confirmPrompt(prompt, {
           output: format === 'json' ? process.stderr : process.stdout,
@@ -486,7 +508,12 @@ export function registerBenefitCommands(program: Command, getClient: ClientFacto
         }
       }
       const operation = await client.benefitSafemodeService.set(plan);
-      await emit(operation, buildSwitchViewModel(operation.data), format, {}, signal, 'set');
+      const view = buildSwitchViewModel(operation.data);
+      const data = {
+        ...operation.data,
+        items: groupModelChanges(operation.data.items, operation.data.scope),
+      };
+      await emit({ ...operation, data }, view, format, {}, signal, 'set');
     });
   });
   addExamples(status, [

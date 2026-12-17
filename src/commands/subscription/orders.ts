@@ -26,6 +26,7 @@ import { EXIT_CODES } from '../../utils/exit-codes.js';
 import { type ListOrdersOptions, type OrderType } from '../../types/subscription.js';
 import { InteractiveTable } from '../../ui/InteractiveTable.js';
 import { renderInteractive } from '../../ui/render.js';
+import { hasInteractiveTableHeight } from '../../ui/useTerminalSize.js';
 import { site } from '../../site.js';
 import { integerOption } from '../../utils/integer-option.js';
 import { isCompleteSinglePage } from '../../view-models/pagination.js';
@@ -183,6 +184,7 @@ export function subscriptionOrdersAction(cmd: Command, getClient: ClientFactory)
       } else if (
         process.stdin.isTTY &&
         process.stdout.isTTY &&
+        hasInteractiveTableHeight() &&
         !vm.isEmpty &&
         !isCompleteSinglePage({
           ...vm.pagination,

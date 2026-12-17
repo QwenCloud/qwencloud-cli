@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import type { MockInstance } from 'vitest';
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Text, useApp } from 'ink';
 import { stripVTControlCharacters } from 'node:util';
 import { execFileSync } from 'node:child_process';
@@ -241,6 +241,14 @@ describe('renderInteractive', () => {
     expect(exitCount).toBe(1);
   });
 
+  it('starts a compact alternate screen at the top and restores it without a blank line', async () => {
+    await renderInteractive(<AutoExitElement />, { compactAltScreen: true });
+
+    const joined = writeSpy.mock.calls.map((call) => String(call[0])).join('');
+    expect(joined).toContain('\x1b[?1049h\x1b[H');
+    expect(joined).not.toContain('\x1b[?1049l\n');
+  });
+
   it('no alt-screen when altScreen option is false', async () => {
     await renderInteractive(<AutoExitElement />, { altScreen: false });
 
@@ -360,4 +368,36 @@ describe('renderInteractive', () => {
     expect(enterCount).toBe(1);
     expect(exitCount).toBe(1);
   });
+});
+
+it('repaints after resize without erasing scrollback and restores the stdout writer', async () => {
+  const originalTTY = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
+  Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
+  const writeSpy = vi
+    .spyOn(process.stdout, 'write')
+    .mockImplementation((() => true) as typeof process.stdout.write);
+  const savedWriter = process.stdout.write;
+  function ResizeSession() {
+    const { exit } = useApp();
+    useEffect(() => {
+      // This is application output, not a mocked renderer: verify the public
+      // session's treatment of a frame and a terminal resize notification.
+      process.stdout.write('frame-title\nframe-footer\n');
+      process.stdout.emit('resize');
+      const timer = setTimeout(exit, 160);
+      return () => clearTimeout(timer);
+    }, [exit]);
+    return <Text>resize-session</Text>;
+  }
+  try {
+    await renderInteractive(<ResizeSession />);
+    const output = writeSpy.mock.calls.map((call) => String(call[0])).join('');
+    expect(output).toContain('\x1b[2J\x1b[H');
+    expect(output).not.toContain('\x1b[3J');
+    expect(process.stdout.write).toBe(savedWriter);
+    expect(output).toContain('\x1b[?1049l');
+  } finally {
+    if (originalTTY) Object.defineProperty(process.stdout, 'isTTY', originalTTY);
+    else Reflect.deleteProperty(process.stdout, 'isTTY');
+  }
 });

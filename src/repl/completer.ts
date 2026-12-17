@@ -8,6 +8,7 @@
 
 import chalk from 'chalk';
 import { didYouMean } from '../utils/strings.js';
+import { USAGE_LOG_PERIODS, USAGE_PAYG_PAGE_SIZES } from '../utils/usage-query.js';
 import {
   benefitCommandIndex,
   benefitCompletion,
@@ -135,8 +136,9 @@ export const COMMAND_FLAGS: Record<string, string[]> = {
     '--format',
   ],
   'task get': ['--api-key', '--format'],
-  'usage summary': ['--from', '--to', '--period', '--format'],
+  'usage summary': ['--from', '--to', '--period', '--format', '--workspace'],
   'usage breakdown': [
+    '--workspace',
     '--model',
     '--granularity',
     '--from',
@@ -145,9 +147,22 @@ export const COMMAND_FLAGS: Record<string, string[]> = {
     '--days',
     '--format',
   ],
-  'usage free-tier': ['--from', '--to', '--period', '--format'],
-  'usage payg': ['--from', '--to', '--period', '--days', '--format'],
+  'usage free-tier': ['--format'],
+  'usage payg': [
+    '--workspace',
+    '--from',
+    '--to',
+    '--period',
+    '--days',
+    '--model',
+    '--page',
+    '--page-size',
+    '--sort-field',
+    '--sort-order',
+    '--format',
+  ],
   'usage logs': [
+    '--workspace',
     '--from',
     '--to',
     '--period',
@@ -274,6 +289,19 @@ export const FLAG_VALUES: Record<string, string[]> = {
 
 /** Per-command flag value overrides (takes precedence over FLAG_VALUES). */
 export const COMMAND_FLAG_VALUES: Record<string, Record<string, string[]>> = {
+  'usage payg': {
+    '--period': ['1h', '3h', '6h', '24h', 'today', 'yesterday', 'week'],
+    '--page-size': USAGE_PAYG_PAGE_SIZES,
+    '--sort-field': ['callCount', 'callSuccessCount'],
+    '--sort-order': ['asc', 'desc', 'none'],
+  },
+  'usage summary': {
+    '--period': ['1h', '3h', '6h', '24h', 'today', 'yesterday', 'week'],
+  },
+  'usage breakdown': {
+    '--period': ['1h', '3h', '6h', '24h', 'today', 'yesterday', 'week'],
+    '--granularity': ['minute', 'hour', 'day'],
+  },
   'subscription tokenplan seats': {
     '--status': ['active', 'expired', 'refunded', 'all'],
   },
@@ -290,7 +318,7 @@ export const COMMAND_FLAG_VALUES: Record<string, Record<string, string[]>> = {
     '--granularity': ['day', 'month'],
   },
   'usage logs': {
-    '--period': ['today', 'yesterday', 'week'],
+    '--period': USAGE_LOG_PERIODS,
   },
 };
 
@@ -374,10 +402,19 @@ export function tabCompleter(line: string): [string[], string] {
     return [[], partial];
   const previous = endsWithSpace ? tokens[tokens.length - 1] : tokens[tokens.length - 2];
   const values = getFlagValues(key, previous, tokens);
+  // Match both camel-case sort keys without changing the spelling inserted by Tab.
+  if (key === 'usage payg' && previous === '--sort-field' && values) {
+    const query = partial.toLowerCase();
+    return [values.filter((value) => isSubsequence(query, value.toLowerCase())), partial];
+  }
   if (values) return [fuzzyFilter(values, partial), partial];
   const used = new Set(
     tokens.slice(depth, completeCount).filter((token) => token.startsWith('--')),
   );
+  if (key === 'usage payg' || key === 'usage logs') used.delete('--model');
+  if (key === 'usage logs') used.delete('--status');
+  if (key === 'usage breakdown' && [...used].some((token) => token.startsWith('--model=')))
+    used.add('--model');
   const candidates = [...(subs ?? []), ...ownFlags, HELP_FLAG].filter((flag) => !used.has(flag));
   return [fuzzyFilter(candidates, partial), partial];
 }

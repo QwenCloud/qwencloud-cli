@@ -6,6 +6,7 @@ import {
   shouldScrollTableNotes,
 } from './InteractiveTable.js';
 import { renderInteractive, renderWithInk } from './render.js';
+import { hasInteractiveTableHeight } from './useTerminalSize.js';
 import { wrappedTableLines } from './wrappedTable.js';
 import { wrapText } from './textWrap.js';
 import { CliError } from '../utils/errors.js';
@@ -189,6 +190,11 @@ export async function renderPaginatedTable(options: PaginatedTableOptions): Prom
       </Box>,
     );
   };
+  // Decide before mounting Ink so a short terminal never captures keyboard input.
+  if (!hasInteractiveTableHeight()) {
+    await renderStaticPage(options.page);
+    return true;
+  }
   const initialWidth = Math.max(1, commercialWidth(process.stdout.columns || 80) - contentPadding);
   const initialTotals = totalsFor(options.page, initialWidth);
   if (initialTotals.length || options.summaryFooter) {

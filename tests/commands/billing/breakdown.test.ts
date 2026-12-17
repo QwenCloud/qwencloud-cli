@@ -351,7 +351,7 @@ describe('billing breakdown command', () => {
 
   it('--granularity day → service receives granularity: day', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-11-16T12:00:00Z'));
+    vi.setSystemTime(new Date(2026, 4, 15, 12));
     holder.billingService.getConsumeBreakdownByPeriods.mockResolvedValue(
       makeBreakdownByPeriods({ granularity: 'day' }),
     );

@@ -1,194 +1,135 @@
-import React from 'react';
 import type { Command } from 'commander';
-import { Box, Text } from 'ink';
-import type { ClientFactory, UsageBreakdownOptions } from '../../api/client.js';
-import type { ResolvedFormat } from '../../types/config.js';
+import { createClient, type ClientFactory } from '../../api/client.js';
 import { resolveFormatFromCommand, outputJSON } from '../../output/format.js';
-import { renderTextUsageBreakdown } from '../../output/text/usage.js';
-import { resolveDateRange, validateDateRange } from '../../utils/date.js';
-import {
-  handleError,
-  invalidArgError,
-  invalidDateRangeError,
-  HandledError,
-} from '../../utils/errors.js';
-import { validateModelId } from '../../utils/validate-model.js';
-import { inferBillingUnitFromModel } from '../../utils/billing-unit.js';
+import { consumptionScope, toUsageBreakdownJson } from '../../output/usage-consumption.js';
 import { getEffectiveConfig } from '../../config/manager.js';
 import { ensureAuthenticated } from '../../auth/credentials.js';
-import { theme } from '../../ui/theme.js';
-import { renderWithInk } from '../../ui/render.js';
+import { invalidArgError, HandledError } from '../../utils/errors.js';
+import { handleUsageError } from '../../utils/usage-errors.js';
 import {
-  buildUsageBreakdownViewModel,
-  type UsageBreakdownViewModel,
-} from '../../view-models/usage/index.js';
-import { Table } from '../../ui/index.js';
-import { withSpinner } from '../../ui/spinner.js';
+  normalizeUsageModels,
+  resolveUsageRange,
+  resolveUsageGranularity,
+} from '../../utils/usage-query.js';
+import {
+  formatConsumption,
+  consumptionContext,
+  formatUsageTime,
+  usageDataNotice,
+  usageTimeNote,
+} from '../../view-models/usage-consumption.js';
+import type { UsageConsumptionBreakdownResponse } from '../../types/usage-consumption.js';
+import { runInitialUsageQuery } from './initial-query.js';
+import { renderUsageTable, usageTextLines, type UsageTableOptions } from '../../ui/UsageTable.js';
+import { theme } from '../../ui/theme.js';
 
-/**
- * Register the `usage breakdown` action.
- */
-export function usageBreakdownAction(
-  cmd: Command,
-  getClient: ClientFactory,
-): (...args: any[]) => void | Promise<void> {
-  return async function (this: Command, options: Record<string, any>) {
-    const config = getEffectiveConfig();
-    const format: ResolvedFormat = resolveFormatFromCommand(this ?? cmd, config);
+const COLUMNS = [
+  { key: 'period', header: 'Period' },
+  { key: 'usage', header: 'Usage', wrap: false },
+];
+const ITEM_COLUMNS = [COLUMNS[0], { key: 'usage', header: 'Usage', labelOnOwnLine: true }];
 
-    if (!options.model) {
-      handleError(invalidArgError('Missing required option: --model <id>'), format);
-      return;
-    }
+function breakdownContext(data: UsageConsumptionBreakdownResponse): string[] {
+  return [
+    'Model: ' + data.model_id,
+    consumptionContext(data.total, consumptionScope(data.scope).region),
+    'Granularity: ' + data.granularity,
+    ...usageDataNotice(data.meta),
+  ];
+}
 
-    try {
-      await ensureAuthenticated();
+function formatBreakdownPeriod(from: string, to: string, timezone: string): string {
+  const start = formatUsageTime(from, timezone);
+  const end = formatUsageTime(to, timezone);
+  const timestamp = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}(?:\.\d+)?)$/;
+  const startParts = start.match(timestamp);
+  const endParts = end.match(timestamp);
+  if (!startParts || !endParts) return `${start} → ${end}`;
 
-      const dateRange = resolveDateRange({
-        from: options.from,
-        to: options.to,
-        days: options.days ? Number(options.days) : undefined,
-        period: options.period,
-      });
+  const endLabel = startParts[1] === endParts[1] ? endParts[2] : end;
+  return `${start.replace(/:00$/, '')} → ${endLabel.replace(/:00$/, '')}`;
+}
 
-      // Validate date range to catch inverted dates early
-      try {
-        validateDateRange(dateRange.from, dateRange.to);
-      } catch (err) {
-        if (err instanceof Error && err.name === 'InvalidDateRangeError') {
-          // Parse the structured error message
-          const match = err.message.match(/INVALID_DATE_RANGE:from=(.+):to=(.+)/);
-          if (match) {
-            try {
-              handleError(invalidDateRangeError(match[1], match[2]), format);
-            } catch (e) {
-              if (e instanceof HandledError) return; // handleError already printed
-              throw e;
-            }
-          }
-        }
-        throw err;
-      }
-
-      const granularity = options.granularity ?? 'day';
-      const allowedGranularities = ['day', 'month', 'quarter'];
-      if (granularity && !allowedGranularities.includes(granularity)) {
-        handleError(
-          invalidArgError(`Invalid granularity '${granularity}'. Allowed: day, month, quarter`),
-          format,
-        );
-        return;
-      }
-
-      const client = await getClient();
-
-      // Pre-validate model ID against the registry so a typo surfaces a
-      // structured MODEL_NOT_FOUND (with did-you-mean) instead of a silently
-      // empty breakdown table. The matched Model is reused to derive the
-      // billing-unit and pick the right column headers.
-      const model = await withSpinner(
-        'Validating model',
-        () => validateModelId(client, options.model),
-        format,
-      );
-      const billingUnit = inferBillingUnitFromModel(model);
-
-      const breakdownOpts: UsageBreakdownOptions = {
-        model: options.model,
-        granularity,
-        from: dateRange.from,
-        to: dateRange.to,
-      };
-      const data = await withSpinner(
-        'Fetching usage breakdown',
-        () => client.getUsageBreakdown(breakdownOpts),
-        format,
-      );
-
-      if (format === 'json') {
-        outputJSON(data);
-        return;
-      }
-
-      const vm = buildUsageBreakdownViewModel(data, { billingUnitOverride: billingUnit });
-
-      if (format === 'text') {
-        renderTextUsageBreakdown(vm);
-        return;
-      }
-
-      // Table mode (TTY) — Ink rendering
-      await renderInkBreakdown(vm);
-    } catch (error) {
-      handleError(error, format);
-    }
+function breakdownTable(data: UsageConsumptionBreakdownResponse): UsageTableOptions {
+  const rows = data.rows.map((row) => ({
+    period: formatBreakdownPeriod(row.period.from, row.period.to, data.period.timezone),
+    usage: formatConsumption(row.usage, 'grouped'),
+  }));
+  const page = (number: number) => ({
+    rows: rows.slice((number - 1) * 10, number * 10),
+    metadata: breakdownContext(data),
+    totals: ['', theme.bold('Total'), formatConsumption(data.total.usage, 'grouped')],
+    notes: [
+      ...data.meta.warnings.map((warning) => 'Warning: ' + warning),
+      usageTimeNote(data.period),
+    ],
+  });
+  return {
+    textPage: { ...page(1), rows },
+    title: 'PAYG consumption time series',
+    compact: true,
+    columns: COLUMNS,
+    detailColumns: ITEM_COLUMNS,
+    totalItems: rows.length,
+    perPage: 10,
+    initial: page(1),
+    collectionComplete: data.meta.collection_status === 'complete',
+    loadPage: async (number) => page(number),
   };
 }
-
-// ── Ink Rendering ─────────────────────────────────────────────────────
-
-async function renderInkBreakdown(vm: UsageBreakdownViewModel): Promise<void> {
-  await renderWithInk(<BreakdownInk vm={vm} />);
+export function renderConsumptionBreakdownText(data: UsageConsumptionBreakdownResponse): void {
+  const options = breakdownTable(data);
+  console.log(usageTextLines(options, Math.max(1, (process.stdout.columns || 120) - 2)).join('\n'));
+  for (const warning of data.meta.warnings) console.error('Warning: ' + warning);
 }
 
-function BreakdownInk({ vm }: { vm: UsageBreakdownViewModel }) {
-  const title = `${vm.title}  ${theme.symbols.dot}  ${vm.modelId}  ${theme.symbols.dot}  ${vm.period}`;
-
-  return (
-    <Box flexDirection="column" paddingLeft={2}>
-      <Text bold>{title}</Text>
-
-      {vm.subtitle && <Text dimColor>{`  ${vm.subtitle}`}</Text>}
-
-      {vm.emptyHint && <Text dimColor>{vm.emptyHint}</Text>}
-
-      {vm.note && (
-        <Box flexDirection="column" marginTop={1}>
-          {vm.note.split('\n').map((line, i) => (
-            <Text key={i} dimColor>
-              {line}
-            </Text>
-          ))}
-        </Box>
-      )}
-
-      <Box marginTop={1}>
-        <BreakdownTable vm={vm} />
-      </Box>
-    </Box>
-  );
-}
-
-function BreakdownTable({ vm }: { vm: UsageBreakdownViewModel }) {
-  const columns = vm.columns.map((col) => ({
-    key: col.key,
-    header: col.header,
-    align: col.align || ('left' as 'left' | 'right'),
-  }));
-
-  const currentLabel = '← current';
-
-  const tableRows = vm.items.map((row) => {
-    const cells: Record<string, string> = {};
-    for (const col of vm.columns) {
-      if (col.key === 'period') {
-        cells.period = row.isCurrent ? `${row.period}  ${currentLabel}` : row.period;
-      } else {
-        cells[col.key] = row.cells[col.key] ?? '—';
+export function usageBreakdownAction(
+  cmd: Command,
+  getClient: ClientFactory = createClient,
+): (...args: unknown[]) => Promise<void> {
+  return async function (this: Command, ...args: unknown[]) {
+    const options = args[0] as Record<string, string | undefined>;
+    const format = resolveFormatFromCommand(this ?? cmd, getEffectiveConfig());
+    try {
+      const model = normalizeUsageModels(options.model)[0];
+      if (!model) throw invalidArgError('Missing required option: --model <id>');
+      const range = resolveUsageRange(options, 'breakdown');
+      const { granularity } = resolveUsageGranularity(range, options.granularity);
+      await ensureAuthenticated();
+      const client = await getClient();
+      const data = await runInitialUsageQuery(
+        'Fetching PAYG consumption time series',
+        format,
+        (signal) =>
+          client.getUsageConsumptionBreakdown({
+            range,
+            model,
+            granularity,
+            signal,
+            ...(options.workspace ? { workspaceId: options.workspace } : {}),
+          }),
+      );
+      const partial =
+        data.meta.data_status === 'partial' || data.meta.collection_status !== 'complete';
+      if (format === 'json') outputJSON(toUsageBreakdownJson(data));
+      else {
+        let interrupted = false;
+        await renderUsageTable(
+          {
+            ...breakdownTable(data),
+            onInterrupt: () => {
+              interrupted = true;
+            },
+          },
+          format === 'text' ? 'text' : 'table',
+        );
+        if (interrupted) throw new HandledError(130);
+        if (format === 'text' || !process.stdin.isTTY || !process.stdout.isTTY)
+          for (const warning of data.meta.warnings) console.error('Warning: ' + warning);
       }
+      if (partial) throw new HandledError(1);
+    } catch (error) {
+      handleUsageError(error, format);
     }
-    return cells;
-  });
-
-  // Total row
-  const totalCells: Record<string, string> = {};
-  for (const col of vm.columns) {
-    if (col.key === 'period') {
-      totalCells.period = 'Total';
-    } else {
-      totalCells[col.key] = vm.total.cells[col.key] ?? '—';
-    }
-  }
-
-  return <Table columns={columns} data={tableRows} footer={totalCells} paddingLeft={0} />;
+  };
 }

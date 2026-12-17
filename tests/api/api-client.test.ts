@@ -507,6 +507,63 @@ describe('ApiClient — network errors', () => {
   });
 });
 
+describe('ApiClient Usage response mode isolation', () => {
+  it.each([
+    { message: 'Retry later', expected: 'Retry later' },
+    {
+      message:
+        'Retry later: {"dataDownloadUrl":"https://files.test.qwencloud.com/p?a=1\\u0026b=2"}',
+      expected: 'Retry later: {"dataDownloadUrl":"[REDACTED]"}',
+    },
+  ])(
+    'preserves the business message with an empty download field: $expected',
+    async ({ message, expected }) => {
+      activeMock = mockFetch({
+        'data/v2/api.json': () => ({
+          code: '200',
+          data: { success: false, code: 'QueryFailed', message, dataDownloadUrl: '' },
+        }),
+      });
+      const { createApiClient } = await import('../../src/api/api-client.js');
+      await expect(
+        createApiClient().callEnvelopeApi({
+          api: 'zeldaEasy.bailian-telemetry.platform-model.listModelLogs',
+          data: {},
+          responseMode: 'telemetry',
+        }),
+      ).rejects.toMatchObject({ code: 'QueryFailed', message: expected });
+    },
+  );
+
+  it('uses the international gateway and accepts Usage wrappers only in telemetry mode', async () => {
+    const api = 'zeldaEasy.bailian-telemetry.platform-model.getModelStatistic';
+    activeMock = mockFetch({
+      'data/v2/api.json': (request: RecordedRequest) => {
+        const body = JSON.parse(request.body!);
+        expect(body.action).toBe('IntlBroadScopeAspnGateway');
+        expect(body.region).toBe('ap-southeast-1');
+        const inner = JSON.parse(body.params.Data);
+        expect(inner.cornerstoneParam.consoleSite).toBe('QWENCLOUD');
+        return { code: '200', data: { DataV2: { data: { usages: [] } } } };
+      },
+    });
+    const { createApiClient } = await import('../../src/api/api-client.js');
+    const client = createApiClient();
+    expect(await client.callEnvelopeApi({ api, data: {}, responseMode: 'telemetry' })).toEqual({
+      usages: [],
+    });
+    await expect(client.callEnvelopeApi({ api, data: {} })).rejects.toThrow();
+  });
+  it('rejects telemetry mode on an unlisted route before making a request', async () => {
+    activeMock = mockFetch({ 'data/v2/api.json': () => ({ code: '200', data: {} }) });
+    const { createApiClient } = await import('../../src/api/api-client.js');
+    await expect(
+      createApiClient().callEnvelopeApi({ api: 'other.read', data: {}, responseMode: 'telemetry' }),
+    ).rejects.toThrow();
+    expect(activeMock.calls).toHaveLength(0);
+  });
+});
+
 describe('ApiClient regional credential issuance', () => {
   it.each(['ap-southeast-1', 'cn-beijing'])('issues a credential in %s', async (region) => {
     activeMock = mockFetch({

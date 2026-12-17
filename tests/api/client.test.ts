@@ -22,6 +22,7 @@ const mockModelsService = {
 };
 
 const mockUsageService = {
+  getUsagePayg: vi.fn(async () => ({})),
   getUsageSummary: vi.fn(async () => ({})),
   getUsageBreakdown: vi.fn(async () => ({})),
   getUsageLogs: vi.fn(async () => ({})),

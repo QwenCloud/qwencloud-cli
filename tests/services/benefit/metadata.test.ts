@@ -4,9 +4,9 @@ import { getGlobalCache } from '../../../src/utils/cache.js';
 import { OBSERVED_AT } from '../../helpers/benefit-fixtures.js';
 
 const URLS = {
-  mapping: 'https://alioth-intl.alicdn.com/model-mapping',
-  sort: 'https://alioth-intl.alicdn.com/model-sort',
-  category: 'https://alioth-intl.alicdn.com/model-category',
+  mapping: 'https://promotion.alcasset.com/model-mapping',
+  sort: 'https://promotion.alcasset.com/model-sort',
+  category: 'https://promotion.alcasset.com/model-category',
 };
 const valid: Record<string, unknown> = {
   [URLS.mapping]: { 'qwen-plus': 'quota-plus-intl' },

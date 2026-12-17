@@ -3,6 +3,7 @@ import type { TableData, TableLineLayout } from './tableLayout.js';
 import { theme } from './theme.js';
 import { visibleWidth, wrapText } from './textWrap.js';
 
+// Use the full-width detail layout when the setting transitions and results do not fit.
 const wrapKeys = new Set(['canSwitch', 'diagnosis', 'orderTypes', 'metric']);
 
 export function benefitNoteLines(notes: readonly string[]): string[] {

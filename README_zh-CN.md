@@ -6,7 +6,7 @@
 
 > [QwenCloud](https://www.qwencloud.com/) 官方命令行工具。用于在终端或 AI Agent 运行环境中发现模型、查询用量、管理认证并诊断本地配置。
 
-![Version](https://img.shields.io/badge/version-1.9.0-blue)
+![Version](https://img.shields.io/badge/version-1.10.0-blue)
 ![Node](https://img.shields.io/badge/node-%3E%3D20-green)
 ![License](https://img.shields.io/badge/license-Apache--2.0-green)
 
@@ -23,7 +23,7 @@ QwenCloud 是面向模型、工具和应用的 AI-native cloud，提供文本、
 - **交互式与一次性模式**：不带参数运行 `qwencloud` 进入 REPL；传入命令则执行一次性操作，适用于脚本、CI 和 Agent 工具。
 - **模型调用命令族**：通过 `chat`、`image`、`video`、`audio` 与 `task` 直接调用对话、图像、视频与语音模型，支持流式输出、文件落盘和异步任务查询。
 - **Agent 友好契约**：命令支持 `--format json`、标准化退出码、可解析的 JSON 错误，以及 `--quiet` 仅返回退出码。
-- **模型与用量工作流**：浏览模型、查看模型元数据、按关键词搜索，并查阅 Free Tier、Coding Plan 和 PAYG 用量。
+- **模型与用量工作流**：浏览模型、查看模型元数据、按关键词搜索，并查看 PAYG 消耗和个人 Token Plan 历史消耗。
 - **账户权益**：查询当前模型免费额度和优惠券，查看用完即停状态，并设置单模型、指定模型或全部模型商品的开关。
 - **Token Plan 订阅**：查询个人版、团队版价格、额度窗口及支持模型，查看当前订阅、剩余额度、团队席位汇总与详情。
 - **原生凭证存储**：凭证优先存储于操作系统密钥链，不可用时回退到加密文件。无需 `keytar` 或原生 Node 绑定。
@@ -89,7 +89,7 @@ qwencloud doctor
 ```bash
 qwencloud auth status --format json
 qwencloud models list --all --format json
-qwencloud usage summary --period month --format json
+qwencloud usage summary --period week --format json
 qwencloud doctor --format json
 ```
 
@@ -116,13 +116,17 @@ qwencloud auth login --complete --format json
 
 ![QwenCloud CLI 模型列表](./assets/models_list.png)
 
-一条命令查看 Free Tier、Coding Plan 和 PAYG 的用量汇总：
+查看 PAYG 消耗和个人 Token Plan 历史消耗：
 
-![QwenCloud CLI 用量汇总](./assets/usage_summary.png)
+```bash
+qwencloud usage summary --format json
+```
 
 需要选择仍有试用额度的模型时，可以进一步查看 Free Tier 配额状态：
 
-![QwenCloud CLI Free Tier 用量](./assets/usage_freetier.png)
+```bash
+qwencloud benefit free-tier --format json
+```
 
 运行诊断命令，检查认证、网络、配置和 Shell 补全状态：
 
@@ -138,7 +142,7 @@ qwencloud auth login --complete --format json
 | 认证       | `auth login`, `auth logout`, `auth status`                                                                            | `--init-only`, `--complete`, `--timeout`, `--format`                                                                           |
 | 权益 | `benefit free-tier`, `benefit free-tier free-quota-only status`, `benefit free-tier free-quota-only set`, `benefit coupon` | `--model`, `--models`, `--all`, `--confirm`, `--status`, `--type`, `--page`, `--page-size`, `--format` |
 | 模型       | `models list`, `models info`, `models search`                                                                         | `--input`, `--output`, `--all`, `--verbose`, `--page`, `--per-page`, `--format`                                                |
-| 用量       | `usage summary`, `usage breakdown`, `usage free-tier`（已弃用）, `usage payg`, `usage logs`                                     | `--period`, `--from`, `--to`, `--days`, `--model`, `--granularity`, `--format`                                                 |
+| 用量       | `usage summary`, `usage breakdown`, `usage free-tier`（已弃用）, `usage payg`, `usage logs`                                     | `--period`, `--from`, `--to`, `--days`, `--workspace`, `--model`, `--granularity`, `--status`, `--request-id`, `--page`, `--page-size`, `--sort-field`, `--sort-order`, `--format` |
 | 账单       | `billing overview`, `billing total-due`, `billing payg-breakdown`, `billing limit`, `billing payment-method list`, `billing payment-method bind`, `billing summary`（已弃用）, `billing breakdown`（已弃用） | `--from`, `--to`, `--charge-type`, `--granularity`, `--list-filter-values`, `--service`, `--model`, `--page`, `--page-size`, `--format`   |
 | 业务空间   | `workspace list`, `workspace limit`                                                                                   | `--format`                                                                                                                     |
 | 订阅       | `subscription status`, `subscription orders`                                                                          | `--plan`, `--payment-status`, `--order-id`, `--type`, `--detail`, `--page`, `--page-size`, `--format`     |

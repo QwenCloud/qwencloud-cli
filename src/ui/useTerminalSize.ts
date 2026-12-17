@@ -1,3 +1,4 @@
+/** Terminal dimensions and the minimum height for table navigation. */
 import { useState, useEffect } from 'react';
 import { isConHost } from './terminalCompat.js';
 
@@ -42,4 +43,15 @@ export function useTerminalSize(): TerminalSize {
   }, []);
 
   return size;
+}
+
+const MIN_INTERACTIVE_TABLE_ROWS = 8;
+
+/**
+ * Check whether the terminal can show table content with its navigation controls.
+ * @param rows Terminal height; unknown dimensions use the normal 24-row default.
+ * @returns Whether the minimum interactive height is available; layouts may need more.
+ */
+export function hasInteractiveTableHeight(rows = process.stdout.rows || 24): boolean {
+  return rows >= MIN_INTERACTIVE_TABLE_ROWS;
 }

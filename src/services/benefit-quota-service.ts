@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ApiClient } from '../api/api-client.js';
+import { HttpResponseError, ResponseParseError } from '../api/base-client.js';
 import {
   QUOTA_FILTERS,
   type BenefitMetadataLoader,
@@ -26,7 +27,7 @@ import {
   requestBudget,
   string,
 } from './benefit/common.js';
-import { collectPages } from './benefit/collector.js';
+import { collectPages, MissingInstanceDetailsError } from './benefit/collector.js';
 import { loadBenefitMetadata } from './benefit/metadata.js';
 import { queryExactModelSeries } from './models-service.js';
 import {
@@ -60,6 +61,43 @@ const INCOMPLETE_PAYMENT_PROGRESS = new Set([
   'NO_AVAILABLE_PAYMENT_METHOD',
   'CASH_BOOK_INSUFFICIENT',
 ]);
+
+const RETRYABLE_INSTANCE_ERRORS = new Set([
+  'NETWORK_ERROR',
+  'BENEFIT_INVALID_RESPONSE',
+  'BENEFIT_INVALID_PAGE',
+  'BENEFIT_TOTAL_CHANGED',
+  'BENEFIT_EARLY_EMPTY_PAGE',
+  'BENEFIT_REPEATED_PAGE',
+]);
+
+function canRetryInstanceRead(error: unknown): boolean {
+  const code = object(error)?.code;
+  return (
+    error instanceof MissingInstanceDetailsError ||
+    (typeof code === 'string' && RETRYABLE_INSTANCE_ERRORS.has(code)) ||
+    error instanceof ResponseParseError ||
+    (error instanceof HttpResponseError && error.status >= 500)
+  );
+}
+
+/** Keep ownership evidence separate from the instances used to determine current eligibility. */
+function recordInstanceOwners(
+  owners: Map<string, Set<string>>,
+  scope: ReadonlySet<string>,
+  rows: readonly Record<string, unknown>[],
+): void {
+  const templates = rows.map(({ Template }) => object(Template));
+  if (templates.some((template) => !scope.has(string(template?.Code) ?? ''))) return;
+  for (const template of templates) {
+    const code = string(template?.Code);
+    const model = string(template?.Name);
+    if (!code || !model) continue;
+    const models = owners.get(code) ?? new Set<string>();
+    models.add(model);
+    owners.set(code, models);
+  }
+}
 
 export class BenefitQuotaService {
   constructor(
@@ -100,7 +138,7 @@ export class BenefitQuotaService {
     }
   }
 
-  async snapshot(signal?: AbortSignal): Promise<Operation<BenefitSnapshot>> {
+  async snapshot(signal?: AbortSignal, forModelWrite = false): Promise<Operation<BenefitSnapshot>> {
     const codes = commodities(this.commodityCodes),
       timer = requestBudget(signal);
     const data: BenefitSnapshot = {
@@ -162,27 +200,43 @@ export class BenefitQuotaService {
       const chunks: string[][] = [];
       for (let i = 0; i < data.templates.length; i += 40)
         chunks.push(data.templates.slice(i, i + 40).map((t) => t.templateCode));
+      const observedOwners = new Map<string, Set<string>>();
+      if (forModelWrite) data.observedTemplateOwners = observedOwners;
+      const readShard = async (TemplateCodes: string[]) => {
+        const scope = new Set(TemplateCodes);
+        const observe = forModelWrite
+          ? (rows: readonly Record<string, unknown>[]) =>
+              recordInstanceOwners(observedOwners, scope, rows)
+          : undefined;
+        const read = () =>
+          collectPages(
+            (page) => {
+              checkSignal(timer.signal);
+              return abortable(
+                this.api.callFlatApi<unknown>({
+                  product: 'BssOpenAPI-V3',
+                  action: 'DescribeFqInstance',
+                  params: { TemplateCodes, PageSize: 80, PageNum: page },
+                  signal: timer.signal,
+                }),
+                timer.signal,
+              );
+            },
+            {
+              pageSize: 80,
+              checkBusinessCode: true,
+              checkInstanceDetails: forModelWrite,
+              observeInstancePage: observe,
+            },
+          );
+        const first = await read();
+        if (!forModelWrite || timer.signal.aborted || !canRetryInstanceRead(first.error))
+          return first;
+        return read();
+      };
       for (let i = 0; i < chunks.length; i += 3) {
         checkSignal(timer.signal);
-        const results = await Promise.allSettled(
-          chunks.slice(i, i + 3).map((TemplateCodes) =>
-            collectPages(
-              (page) => {
-                checkSignal(timer.signal);
-                return abortable(
-                  this.api.callFlatApi<unknown>({
-                    product: 'BssOpenAPI-V3',
-                    action: 'DescribeFqInstance',
-                    params: { TemplateCodes, PageSize: 80, PageNum: page },
-                    signal: timer.signal,
-                  }),
-                  timer.signal,
-                );
-              },
-              { pageSize: 80, checkBusinessCode: true },
-            ),
-          ),
-        );
+        const results = await Promise.allSettled(chunks.slice(i, i + 3).map(readShard));
         for (let j = 0; j < results.length; j++) {
           const result = results[j];
           if (result.status === 'rejected') {
@@ -195,7 +249,11 @@ export class BenefitQuotaService {
           const collection = result.value,
             scope = new Set(chunks[i + j]);
           data.diagnostics.push(...collection.diagnostics);
-          error ??= collection.error;
+          if (forModelWrite && collection.error instanceof MissingInstanceDetailsError) {
+            data.instanceDetailsMissing = true;
+          } else {
+            error ??= collection.error;
+          }
           if (collection.completeness === 'incomplete') {
             data.collectionCompleteness = 'incomplete';
             data.instanceCompleteness = 'incomplete';

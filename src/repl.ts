@@ -95,10 +95,11 @@ export async function startRepl(): Promise<void> {
 
   // Route in-command confirmation prompts through this interface so the
   // answer is consumed by the prompt callback instead of the line handler.
-  setActivePromptInterface(rl);
-  setActiveBenefitPromptInterface(rl, () => {
+  const markInputClosed = () => {
     replClosed = true;
-  });
+  };
+  setActivePromptInterface(rl, markInputClosed);
+  setActiveBenefitPromptInterface(rl, markInputClosed);
 
   // ── Ghost text (inline suggestion) ─────────────────────────────────────────
   let ghostSuffix = '';

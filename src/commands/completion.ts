@@ -1,11 +1,16 @@
+/** Generate and install shell completions for the CLI. */
 import type { Command } from 'commander';
 import { existsSync, readFileSync, appendFileSync, mkdirSync } from 'fs';
 import { homedir } from 'os';
 import { join, dirname } from 'path';
 import { theme } from '../ui/theme.js';
+import { USAGE_LOG_PERIODS, USAGE_PAYG_PAGE_SIZES } from '../utils/usage-query.js';
 import { benefitShellBlock, benefitFishCompletion } from './benefit/completion.js';
 
 type ShellType = 'zsh' | 'bash' | 'fish';
+
+// Consumption queries have a shorter lookback contract than request logs.
+const USAGE_PERIODS = USAGE_LOG_PERIODS.filter((period) => !['7d', '14d'].includes(period));
 
 function detectShell(): ShellType | null {
   const shell = process.env.SHELL ?? '';
@@ -89,6 +94,30 @@ _qwencloud() {
     esac
   done
 
+  if [[ "\${words[2]}" == usage ]]; then
+    # Editing an earlier option must ignore the trailing words.
+    cur="\${words[CURRENT]}"
+    prev="\${words[CURRENT-1]}"
+    case "$cur" in
+      --*=*) prev="\${cur%%=*}"; cur="\${cur#*=}"; compset -P '*=' ;;
+    esac
+    case "$prev" in
+      --format) compadd table json text auto; return ;;
+      --period)
+        case "\${words[3]}" in
+          summary|payg|breakdown) compadd ${USAGE_PERIODS.join(' ')} ;;
+          logs) compadd ${USAGE_LOG_PERIODS.join(' ')} ;;
+        esac
+        return ;;
+      --granularity) [[ "\${words[3]}" == breakdown ]] && compadd minute hour day; return ;;
+      --sort-field) [[ "\${words[3]}" == payg ]] && compadd callCount callSuccessCount; return ;;
+      --sort-order) [[ "\${words[3]}" == payg ]] && compadd asc desc none; return ;;
+      --page-size) [[ "\${words[3]}" == payg ]] && compadd ${USAGE_PAYG_PAGE_SIZES.join(' ')}; return ;;
+      --status) [[ "\${words[3]}" == logs ]] && compadd 0 2xx 4xx 5xx; return ;;
+      --from|--to|--model|--workspace|--page|--days|--request-id) return ;;
+    esac
+  fi
+
   # ── Option value completions (global, position-independent) ──────────────
   case "$prev" in
     --edition)     if [[ "\${words[2]} \${words[3]} \${words[4]} \${words[5]}" == "subscription tokenplan addons list" ]]; then compadd individual team; else compadd individual team all; fi; return ;;
@@ -102,7 +131,7 @@ _qwencloud() {
     --billing-cycle) compadd monthly quarterly yearly; return ;;
     --format)      compadd table json text; return ;;
     --granularity) compadd day month; return ;;
-    --period)      compadd today yesterday week month last-month quarter year; return ;;
+    --period) compadd today yesterday week month last-month quarter year; return ;;
     --shell)       compadd bash zsh fish; return ;;
     --input|--output) compadd text image audio video; return ;;
     --charge-type) compadd all subscription payg; return ;;
@@ -519,52 +548,62 @@ _qwencloud() {
       if (( CURRENT == 3 )); then
         local -a subs
         subs=(
-          'summary:Usage summary across all models'
-          'breakdown:Per-model breakdown by date'
-          'free-tier:Free tier quota status'
+          'summary:PAYG and Token Plan consumed usage'
+          'breakdown:Consumption by model and time'
+          'free-tier:Migration guidance for benefit quota'
           'payg:Pay-as-you-go usage'
-          'logs:View usage logs'
+          'logs:Browse call logs'
         )
         _describe -t commands 'usage subcommand' subs
       else
         local -a date_opts
         date_opts=(
-          '--from[Start date (YYYY-MM-DD)]:date:()'
-          '--to[End date (YYYY-MM-DD)]:date:()'
-          '--period[Period preset]:period:(today yesterday week month last-month quarter year)'
-          '--format[Output format]:format:(table json text)'
+          '--from[Start date or RFC3339 timestamp]:date:()'
+          '--to[End date or RFC3339 timestamp]:date:()'
+          '--period[Period preset]:period:(${USAGE_PERIODS.join(' ')})'
+          '--workspace[Workspace ID]:id:()'
+          '--format[Output format]:format:(table json text auto)'
         )
-        local help_opt='(-h --help)'{-h,--help}'[Show help]'
-        case "\${words[3]}" in
-          summary|free-tier)
-            _arguments $date_opts $help_opt
+        local -a help_opts
+        help_opts=('(-h --help)-h[Show help]' '(-h --help)--help[Show help]')
+        # _arguments parses this leaf command; usage and its subcommand are not operands.
+        local usage_command="\${words[3]}"
+        local -a words=("\${words[1]}" "\${(@)words[4,-1]}")
+        local CURRENT=$((CURRENT - 2))
+        case "$usage_command" in
+          summary)
+            _arguments $date_opts $help_opts
+            ;;
+          free-tier)
+            _arguments '--format[Output format]:format:(table json text auto)' $help_opts
             ;;
           payg)
-            _arguments $date_opts '--days[Days to look back]:n:()' $help_opt
+            _arguments $date_opts \\
+              '*--model[Model ID; repeat for multiple models]:model:()' \\
+              '--days[Days to look back]:n:()' \\
+              '--page[Page number]:n:()' \\
+              '--page-size[Page size]:size:(${USAGE_PAYG_PAGE_SIZES.join(' ')})' \\
+              '--sort-field[Sort field]:field:(callCount callSuccessCount)' \\
+              '--sort-order[Sort direction]:order:(asc desc none)' $help_opts
             ;;
           breakdown)
-            _arguments \\
+            _arguments $date_opts \\
               '--model[Model ID (required)]:model:()' \\
-              '--granularity[Time granularity]:granularity:(day month quarter)' \\
-              '--from[Start date]:date:()' \\
-              '--to[End date]:date:()' \\
-              '--period[Period preset]:period:(today yesterday week month last-month quarter year)' \\
-              '--days[Days to look back]:n:()' \\
-              '--format[Output format]:format:(table json text)' \\
-              '(-h --help)'{-h,--help}'[Show help]'
+              '--granularity[Time granularity]:granularity:(minute hour day)' \\
+              '--days[Days to look back]:n:()' $help_opts
             ;;
           logs)
             _arguments \\
-              '--from[Start date]:date:()' \\
-              '--to[End date]:date:()' \\
-              '--period[Period preset]:period:(today yesterday week)' \\
-              '--model[Model ID]:model:()' \\
-              '--status[Status filter]:status:(0 2xx 4xx 5xx)' \\
+              '--from[Start date or RFC3339 timestamp]:date:()' \\
+              '--to[End date or RFC3339 timestamp]:date:()' \\
+              '--period[Period preset]:period:(${USAGE_LOG_PERIODS.join(' ')})' \\
+              '*--model[Model ID; repeat for multiple models]:model:()' \\
+              '*--status[Status filter; repeat for multiple statuses]:status:(0 2xx 4xx 5xx)' \\
               '--request-id[Request ID]:id:()' \\
               '--page[Page number]:n:()' \\
-              '--page-size[Page size]:n:()' \\
-              '--format[Output format]:format:(table json text)' \\
-              '(-h --help)'{-h,--help}'[Show help]'
+              '--page-size[Page size (1-50)]:n:()' \\
+              '--workspace[Workspace ID]:id:()' \\
+              '--format[Output format]:format:(table json text auto)' $help_opts
             ;;
         esac
       fi
@@ -655,6 +694,38 @@ function generateBashCompletion(): string {
       --edition=*) fixtureEdition="\${token#--edition=}"; expectEdition=0 ;;
     esac
   done
+
+  if [[ "$cmd" == usage ]]; then
+    local usageValuePrefix=''
+    if [[ "$prev" == = ]]; then prev="\${COMP_WORDS[COMP_CWORD-2]}"; fi
+    case "$cur" in
+      --*=*)
+        prev="\${cur%%=*}"
+        # Bash 3.2 can keep the whole word even when Readline replaces only the value.
+        if [[ "$COMP_WORDBREAKS" != *=* ]]; then usageValuePrefix="$prev="; fi
+        cur="\${cur#*=}" ;;
+    esac
+    local usageValues='' usageValueOption=1
+    case "$prev" in
+      --format) usageValues='table json text auto' ;;
+      --period)
+        case "$sub" in
+          summary|payg|breakdown) usageValues='${USAGE_PERIODS.join(' ')}' ;;
+          logs) usageValues='${USAGE_LOG_PERIODS.join(' ')}' ;;
+        esac ;;
+      --granularity) [[ "$sub" == breakdown ]] && usageValues='minute hour day' ;;
+      --sort-field) [[ "$sub" == payg ]] && usageValues='callCount callSuccessCount' ;;
+      --sort-order) [[ "$sub" == payg ]] && usageValues='asc desc none' ;;
+      --page-size) [[ "$sub" == payg ]] && usageValues='${USAGE_PAYG_PAGE_SIZES.join(' ')}' ;;
+      --status) [[ "$sub" == logs ]] && usageValues='0 2xx 4xx 5xx' ;;
+      --from|--to|--model|--workspace|--page|--days|--request-id) return 0 ;;
+      *) usageValueOption=0 ;;
+    esac
+    if (( usageValueOption )); then
+      COMPREPLY=( $(compgen -P "$usageValuePrefix" -W "$usageValues" -- "$cur") )
+      return 0
+    fi
+  fi
 
   # ── Option value completions ──────────────────────────────────────────────
   case "$prev" in
@@ -771,12 +842,13 @@ function generateBashCompletion(): string {
           rate)    COMPREPLY=( $(compgen -W "--rating --comment --format -h --help" -- "$cur") ); return 0 ;;
         esac ;;
       usage)
-        local date_opts="--from --to --period --format"
+        local date_opts="--from --to --period --workspace --format"
         case "$sub" in
-          summary|free-tier) COMPREPLY=( $(compgen -W "$date_opts -h --help" -- "$cur") ); return 0 ;;
-          payg)              COMPREPLY=( $(compgen -W "$date_opts --days -h --help" -- "$cur") ); return 0 ;;
-          breakdown)         COMPREPLY=( $(compgen -W "--model --granularity $date_opts --days -h --help" -- "$cur") ); return 0 ;;
-          logs)              COMPREPLY=( $(compgen -W "--from --to --period --model --status --request-id --page --page-size --format -h --help" -- "$cur") ); return 0 ;;
+          summary)   COMPREPLY=( $(compgen -W "$date_opts -h --help" -- "$cur") ); return 0 ;;
+          free-tier) COMPREPLY=( $(compgen -W "--format -h --help" -- "$cur") ); return 0 ;;
+          payg)      COMPREPLY=( $(compgen -W "$date_opts --model --days --page --page-size --sort-field --sort-order -h --help" -- "$cur") ); return 0 ;;
+          breakdown) COMPREPLY=( $(compgen -W "$date_opts --model --granularity --days -h --help" -- "$cur") ); return 0 ;;
+          logs)      COMPREPLY=( $(compgen -W "$date_opts --model --status --request-id --page --page-size -h --help" -- "$cur") ); return 0 ;;
         esac ;;
       config)
         case "$sub" in
@@ -870,6 +942,35 @@ end
 function __qwencloud_seen_sub
   set -l cmd (commandline -opc)
   contains -- $argv[1] $cmd and contains -- $argv[2] $cmd
+end
+
+function __qwencloud_seen_path
+  set -l tokens (commandline -opc)
+  if test (count $tokens) -gt 0; and test "$tokens[1]" = qwencloud
+    set -e tokens[1]
+  end
+  # Only Usage opts in to matching after global options.
+  if test "$argv[1]" = usage
+    while test (count $tokens) -gt 0
+      switch $tokens[1]
+        case --format
+          set -e tokens[1..2]
+        case '--format=*' --quiet -q
+          set -e tokens[1]
+        case '*'
+          break
+      end
+    end
+  end
+  if test (count $tokens) -lt (count $argv)
+    return 1
+  end
+  for index in (seq (count $argv))
+    if test "$tokens[$index]" != "$argv[$index]"
+      return 1
+    end
+  end
+  return 0
 end
 
 # ── Top-level commands ────────────────────────────────────────────────────────
@@ -1062,25 +1163,56 @@ complete -c qwencloud -n '__fish_seen_subcommand_from search' -l per-page  -d 'M
 complete -c qwencloud -n '__fish_seen_subcommand_from search' -l all       -d 'Return all results'
 
 # ── usage subcommands ─────────────────────────────────────────────────────────
-complete -c qwencloud -n '__fish_seen_subcommand_from usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -f
-complete -c qwencloud -n '__fish_seen_subcommand_from usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -a summary   -d 'Usage summary'
-complete -c qwencloud -n '__fish_seen_subcommand_from usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -a breakdown -d 'Per-model breakdown'
-complete -c qwencloud -n '__fish_seen_subcommand_from usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -a free-tier -d 'Free tier quota'
-complete -c qwencloud -n '__fish_seen_subcommand_from usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -a payg      -d 'Pay-as-you-go usage'
-complete -c qwencloud -n '__fish_seen_subcommand_from usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -a logs      -d 'View usage logs'
-
-complete -c qwencloud -n '__fish_seen_subcommand_from summary free-tier payg breakdown logs' -l from   -d 'Start date (YYYY-MM-DD)'
-complete -c qwencloud -n '__fish_seen_subcommand_from summary free-tier payg breakdown logs' -l to     -d 'End date (YYYY-MM-DD)'
-complete -c qwencloud -n '__fish_seen_subcommand_from summary free-tier payg breakdown' -l period -d 'Period preset' -a 'today yesterday week month last-month quarter year'
-complete -c qwencloud -n '__fish_seen_subcommand_from logs'                                 -l period -d 'Period preset' -a 'today yesterday week'
-complete -c qwencloud -n '__fish_seen_subcommand_from payg breakdown'                       -l days   -d 'Days to look back'
-complete -c qwencloud -n '__fish_seen_subcommand_from breakdown'                            -l model       -d 'Model ID (required)'
-complete -c qwencloud -n '__fish_seen_subcommand_from breakdown'                            -l granularity -d 'Time granularity' -a 'day month quarter'
-complete -c qwencloud -n '__fish_seen_subcommand_from logs'                                 -l model      -d 'Model ID'
-complete -c qwencloud -n '__fish_seen_subcommand_from logs'                                 -l status     -d 'Status filter' -a '0 2xx 4xx 5xx'
-complete -c qwencloud -n '__fish_seen_subcommand_from logs'                                 -l request-id -d 'Request ID'
-complete -c qwencloud -n '__fish_seen_subcommand_from logs'                                 -l page       -d 'Page number'
-complete -c qwencloud -n '__fish_seen_subcommand_from logs'                                 -l page-size  -d 'Page size'
+complete -c qwencloud -n '__qwencloud_seen_path usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -f -a summary -d 'PAYG and Token Plan consumed usage'
+complete -c qwencloud -n '__qwencloud_seen_path usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -f -a breakdown -d 'Consumption by model and time'
+complete -c qwencloud -n '__qwencloud_seen_path usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -f -a free-tier -d 'Migration guidance for benefit quota'
+complete -c qwencloud -n '__qwencloud_seen_path usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -f -a payg -d 'Pay-as-you-go usage'
+complete -c qwencloud -n '__qwencloud_seen_path usage; and not __fish_seen_subcommand_from summary breakdown free-tier payg logs' -f -a logs -d 'Browse call logs'
+complete -c qwencloud -n '__qwencloud_seen_path usage summary' -f
+complete -c qwencloud -n '__qwencloud_seen_path usage summary' -s h -l help -d 'Show help'
+complete -c qwencloud -n '__qwencloud_seen_path usage summary' -l format -r -d 'Output format' -a 'table json text auto'
+complete -c qwencloud -n '__qwencloud_seen_path usage summary' -l from -r -d 'Start date or RFC3339 timestamp'
+complete -c qwencloud -n '__qwencloud_seen_path usage summary' -l to -r -d 'End date or RFC3339 timestamp'
+complete -c qwencloud -n '__qwencloud_seen_path usage summary' -l period -r -d 'Period preset' -a '${USAGE_PERIODS.join(' ')}'
+complete -c qwencloud -n '__qwencloud_seen_path usage summary' -l workspace -r -d 'Workspace ID'
+complete -c qwencloud -n '__qwencloud_seen_path usage payg' -f
+complete -c qwencloud -n '__qwencloud_seen_path usage payg' -s h -l help -d 'Show help'
+complete -c qwencloud -n '__qwencloud_seen_path usage payg' -l format -r -d 'Output format' -a 'table json text auto'
+complete -c qwencloud -n '__qwencloud_seen_path usage payg' -l from -r -d 'Start date or RFC3339 timestamp'
+complete -c qwencloud -n '__qwencloud_seen_path usage payg' -l to -r -d 'End date or RFC3339 timestamp'
+complete -c qwencloud -n '__qwencloud_seen_path usage payg' -l period -r -d 'Period preset' -a '${USAGE_PERIODS.join(' ')}'
+complete -c qwencloud -n '__qwencloud_seen_path usage payg' -l workspace -r -d 'Workspace ID'
+complete -c qwencloud -n '__qwencloud_seen_path usage payg' -l model -r -d 'Model ID; repeat for multiple models'
+complete -c qwencloud -n '__qwencloud_seen_path usage payg' -l days -r -d 'Days to look back'
+complete -c qwencloud -n '__qwencloud_seen_path usage payg' -l page -r -d 'Page number'
+complete -c qwencloud -n '__qwencloud_seen_path usage payg' -l page-size -r -d 'Page size' -a '${USAGE_PAYG_PAGE_SIZES.join(' ')}'
+complete -c qwencloud -n '__qwencloud_seen_path usage payg' -l sort-field -r -d 'Sort field' -a 'callCount callSuccessCount'
+complete -c qwencloud -n '__qwencloud_seen_path usage payg' -l sort-order -r -d 'Sort direction' -a 'asc desc none'
+complete -c qwencloud -n '__qwencloud_seen_path usage breakdown' -f
+complete -c qwencloud -n '__qwencloud_seen_path usage breakdown' -s h -l help -d 'Show help'
+complete -c qwencloud -n '__qwencloud_seen_path usage breakdown' -l format -r -d 'Output format' -a 'table json text auto'
+complete -c qwencloud -n '__qwencloud_seen_path usage breakdown' -l from -r -d 'Start date or RFC3339 timestamp'
+complete -c qwencloud -n '__qwencloud_seen_path usage breakdown' -l to -r -d 'End date or RFC3339 timestamp'
+complete -c qwencloud -n '__qwencloud_seen_path usage breakdown' -l period -r -d 'Period preset' -a '${USAGE_PERIODS.join(' ')}'
+complete -c qwencloud -n '__qwencloud_seen_path usage breakdown' -l workspace -r -d 'Workspace ID'
+complete -c qwencloud -n '__qwencloud_seen_path usage breakdown' -l model -r -d 'Model ID (required)'
+complete -c qwencloud -n '__qwencloud_seen_path usage breakdown' -l days -r -d 'Days to look back'
+complete -c qwencloud -n '__qwencloud_seen_path usage breakdown' -l granularity -r -d 'Time granularity' -a 'minute hour day'
+complete -c qwencloud -n '__qwencloud_seen_path usage logs' -f
+complete -c qwencloud -n '__qwencloud_seen_path usage logs' -s h -l help -d 'Show help'
+complete -c qwencloud -n '__qwencloud_seen_path usage logs' -l format -r -d 'Output format' -a 'table json text auto'
+complete -c qwencloud -n '__qwencloud_seen_path usage logs' -l from -r -d 'Start date or RFC3339 timestamp'
+complete -c qwencloud -n '__qwencloud_seen_path usage logs' -l to -r -d 'End date or RFC3339 timestamp'
+complete -c qwencloud -n '__qwencloud_seen_path usage logs' -l period -r -d 'Period preset' -a '${USAGE_LOG_PERIODS.join(' ')}'
+complete -c qwencloud -n '__qwencloud_seen_path usage logs' -l workspace -r -d 'Workspace ID'
+complete -c qwencloud -n '__qwencloud_seen_path usage logs' -l model -r -d 'Model ID; repeat for multiple models'
+complete -c qwencloud -n '__qwencloud_seen_path usage logs' -l page -r -d 'Page number'
+complete -c qwencloud -n '__qwencloud_seen_path usage logs' -l page-size -r -d 'Page size (1-50)'
+complete -c qwencloud -n '__qwencloud_seen_path usage logs' -l status -r -d 'Status filter; repeat for multiple statuses' -a '0 2xx 4xx 5xx'
+complete -c qwencloud -n '__qwencloud_seen_path usage logs' -l request-id -r -d 'Request ID'
+complete -c qwencloud -n '__qwencloud_seen_path usage free-tier' -f
+complete -c qwencloud -n '__qwencloud_seen_path usage free-tier' -s h -l help -d 'Show help'
+complete -c qwencloud -n '__qwencloud_seen_path usage free-tier' -l format -r -d 'Output format' -a 'table json text auto'
 
 # ── config subcommands ────────────────────────────────────────────────────────
 complete -c qwencloud -n '__fish_seen_subcommand_from config; and not __fish_seen_subcommand_from list get set unset' -f

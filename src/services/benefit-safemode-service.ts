@@ -13,7 +13,13 @@ import type {
   SwitchTarget,
 } from '../types/benefit.js';
 import { site } from '../site.js';
-import { CliError, invalidArgError, modelNotFoundError } from '../utils/errors.js';
+import {
+  CliError,
+  authRequiredError,
+  invalidArgError,
+  isGatewayAuthenticationError,
+  modelNotFoundError,
+} from '../utils/errors.js';
 import { BenefitQuotaService, orderModelQuotaInstances } from './benefit-quota-service.js';
 import {
   abortable,
@@ -25,25 +31,29 @@ import {
   object,
   requestBudget,
   string,
+  uniqueSettingResults,
 } from './benefit/common.js';
 
-function resolve(model: string, snapshot: BenefitSnapshot): BenefitTemplate | null {
+function resolveModelTemplates(
+  model: string,
+  snapshot: BenefitSnapshot,
+): { templates: BenefitTemplate[]; unconfirmedCount: number } {
   const confirmedCodes = new Set(
     snapshot.instances
       .filter((instance) => string(object(instance.raw.Template)?.Name) === model)
       .map((instance) => instance.templateCode),
   );
   if (confirmedCodes.size > 0) {
-    if (confirmedCodes.size !== 1) return null;
-    // A template with conflicting instance names remains unresolved in the snapshot.
-    return (
-      snapshot.templates.find((t) => confirmedCodes.has(t.templateCode) && t.modelCode === model) ??
-      null
+    const templates = snapshot.templates.filter(
+      (template) => confirmedCodes.has(template.templateCode) && template.modelCode === model,
     );
+    return { templates, unconfirmedCount: confirmedCodes.size - templates.length };
   }
   const mapped = snapshot.metadata.mapping[model];
-  return snapshot.templates.find((t) => t.templateCode === mapped) ?? null;
+  const template = snapshot.templates.find((candidate) => candidate.templateCode === mapped);
+  return { templates: template ? [template] : [], unconfirmedCount: 0 };
 }
+
 function integer(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
@@ -94,8 +104,17 @@ export class BenefitSafemodeService {
       throw invalidArgError('Model must be a non-empty code without whitespace.');
     const snapshot = await this.quota.snapshot(options.signal),
       source = snapshot.data;
-    const selected = options.model ? resolve(options.model, source) : null;
-    const matchingTemplates = options.model ? (selected ? [selected] : []) : source.templates;
+    const resolution = options.model ? resolveModelTemplates(options.model, source) : null;
+    const matchingTemplates = resolution?.templates ?? source.templates;
+    const diagnostics = [...source.diagnostics];
+    if (options.model && resolution?.unconfirmedCount) {
+      diagnostics.push({
+        code: 'MODEL_ASSOCIATION_UNCONFIRMED',
+        modelCode: options.model,
+        count: resolution.unconfirmedCount,
+        message: `Some settings for ${options.model} could not be associated with the model. Results may be incomplete.`,
+      });
+    }
     const templatesByCode = new Map(
       matchingTemplates.map((template) => [template.templateCode, template]),
     );
@@ -109,10 +128,10 @@ export class BenefitSafemodeService {
     const error =
       snapshot.error ??
       (options.model &&
-      !selected &&
+      !matchingTemplates.length &&
       source.collectionCompleteness === 'complete' &&
       !source.templates.some((t) => t.modelCode === null || t.modelCode === options.model) &&
-      (await this.quota.confirmModelAbsence([options.model], source.diagnostics, options.signal))
+      (await this.quota.confirmModelAbsence([options.model], diagnostics, options.signal))
         ? modelNotFoundError(options.model)
         : null);
     return {
@@ -120,13 +139,17 @@ export class BenefitSafemodeService {
         items: items.map((template) => ({ ...template, ...switchEligibility(template, source) })),
         summary: {
           models: items.length,
+          modelCount: new Set(
+            items.flatMap(({ modelCode }) => (modelCode === null ? [] : [modelCode])),
+          ).size,
+          settingCount: items.length,
           on: items.filter((t) => t.status === 'on').length,
           off: items.filter((t) => t.status === 'off').length,
           unknown: items.filter((t) => t.status === null).length,
         },
         filters: { model: options.model ?? null },
         collectionCompleteness: source.collectionCompleteness,
-        diagnostics: source.diagnostics,
+        diagnostics,
         guidance: null,
         observedAt: source.observedAt,
       },
@@ -146,62 +169,112 @@ export class BenefitSafemodeService {
     if (!input.all && (!models.length || models.some((model) => !model || /\s|,/.test(model))))
       throw invalidArgError('Model codes must be non-empty and contain no whitespace.');
     commodities(this.commodityCodes);
-    const snapshot = await this.quota.snapshot(input.signal);
+    const snapshot = await this.quota.snapshot(input.signal, !input.all);
     if (statusFailure(snapshot) || snapshot.data.templateCompleteness !== 'complete')
       throw (
         snapshot.error ??
         benefitError('BENEFIT_INCOMPLETE_SCOPE', 'Could not read all requested model settings.')
       );
-    const requestedModels = [...new Set(models)],
-      unresolvedModels: string[] = [],
-      targets: SwitchTarget[] = input.all
-        ? snapshot.data.templates.map((t) => ({
-            modelCode: t.modelCode,
-            templateCode: t.templateCode,
-            from: t.status,
-            error: null,
-          }))
-        : requestedModels.map((model) => {
-            const template = resolve(model, snapshot.data);
-            if (!template) unresolvedModels.push(model);
-            return {
+    if (
+      !input.all &&
+      snapshot.data.instanceCompleteness !== 'complete' &&
+      (snapshot.error || !snapshot.data.instanceDetailsMissing)
+    ) {
+      const error = snapshot.error;
+      const normalized = isGatewayAuthenticationError(error) ? authRequiredError() : error;
+      const shape = object(normalized);
+      throw new CliError({
+        ...(normalized instanceof CliError ? normalized : {}),
+        code: string(shape?.code) ?? 'BENEFIT_INCOMPLETE_SCOPE',
+        exitCode:
+          normalized instanceof CliError ? normalized.exitCode : shape?.exitCode === 3 ? 3 : 1,
+        message: [
+          'Could not read all free quota instances. No settings were changed.',
+          string(shape?.message),
+        ]
+          .filter(Boolean)
+          .join(' '),
+      });
+    }
+    const requestedModels = [...new Set(models)];
+    const observedOwners = snapshot.data.observedTemplateOwners;
+    const conflictedModels = new Set(
+      [...(observedOwners?.values() ?? [])]
+        .filter((owners) => owners.size > 1)
+        .flatMap((owners) => [...owners]),
+    );
+    const conflictedSettings = new Set<string>();
+    for (const [code, owners] of observedOwners ?? []) {
+      if ([...owners].some((owner) => conflictedModels.has(owner))) conflictedSettings.add(code);
+    }
+    // Neither a partial instance list nor the display mapping can rule out hidden ownership.
+    const scopeIncomplete = snapshot.data.instanceDetailsMissing === true;
+    const unresolvedModels: string[] = [];
+    const targets: SwitchTarget[] = input.all
+      ? snapshot.data.templates.map((template) => ({
+          modelCode: template.modelCode,
+          templateCode: template.templateCode,
+          from: template.status,
+          error: null,
+        }))
+      : requestedModels.flatMap((model): SwitchTarget[] => {
+          const { templates, unconfirmedCount } = resolveModelTemplates(model, snapshot.data);
+          const conflict =
+            conflictedModels.has(model) ||
+            templates.some(({ templateCode }) => conflictedSettings.has(templateCode));
+          if (scopeIncomplete) {
+            snapshot.data.diagnostics.push({
               modelCode: model,
-              templateCode: template?.templateCode ?? null,
-              from: template?.status ?? null,
-              error: template
-                ? null
-                : {
-                    code: 'MODEL_UNRESOLVED',
-                    message: `Cannot uniquely resolve model: ${model}.`,
-                  },
+              code: 'MODEL_SWITCH_SCOPE_INCOMPLETE',
+              message: `Could not verify all settings for ${model}. No settings for this model were submitted.`,
+            });
+            if (!conflict) {
+              return [
+                {
+                  modelCode: model,
+                  templateCode: null,
+                  from: null,
+                  error: null,
+                  skipReason: 'quota_incomplete',
+                },
+              ];
+            }
+          }
+          if (conflict || unconfirmedCount || !templates.length) {
+            unresolvedModels.push(model);
+            return [
+              {
+                modelCode: model,
+                templateCode: null,
+                from: null,
+                error: { code: 'MODEL_UNRESOLVED', message: `Could not resolve model: ${model}.` },
+              },
+            ];
+          }
+          return templates.map((template): SwitchTarget => {
+            const target = {
+              modelCode: model,
+              templateCode: template.templateCode,
+              from: template.status,
+              error: null,
+            };
+            if (target.from === input.state) return target;
+            const { canSwitch, switchReason } = switchEligibility(template, snapshot.data);
+            if (canSwitch === true) return target;
+            if (input.models) return { ...target, skipReason: switchReason ?? 'status_unknown' };
+            return {
+              ...target,
+              ...(switchReason ? { skipReason: switchReason } : {}),
+              error: {
+                code: 'BENEFIT_SWITCH_NOT_ALLOWED',
+                message:
+                  switchReason === 'no_valid_quota'
+                    ? 'No valid free quota is available to enable this setting.'
+                    : 'The model does not meet the requirements for this free quota only change.',
+              },
             };
           });
-    if (!input.all) {
-      for (const target of targets) {
-        if (target.error || target.from === input.state) continue;
-        const template = snapshot.data.templates.find(
-          (t) => t.templateCode === target.templateCode,
-        );
-        const eligibility = template && switchEligibility(template, snapshot.data);
-        if (input.models) {
-          if (eligibility?.canSwitch !== true)
-            target.skipReason = eligibility?.switchReason ?? 'status_unknown';
-        } else if (eligibility?.canSwitch !== true) {
-          if (eligibility?.switchReason === 'quota_incomplete')
-            throw (
-              snapshot.error ??
-              benefitError(
-                'BENEFIT_INCOMPLETE_SCOPE',
-                'The model quota eligibility could not be read completely.',
-              )
-            );
-          target.error = {
-            code: 'BENEFIT_SWITCH_NOT_ALLOWED',
-            message: 'The model does not meet the requirements for this free quota only change.',
-          };
-        }
-      }
-    }
+        });
     const templateCodes = targets
       .filter(
         (target) =>
@@ -230,6 +303,23 @@ export class BenefitSafemodeService {
     this.applied.add(plan);
     checkSignal(plan.signal);
     const { before, requestedState, scope } = plan;
+    const modelSettingCounts = new Map<string | null, number>();
+    if (scope !== 'all') {
+      for (const { modelCode } of plan.targets) {
+        modelSettingCounts.set(modelCode, (modelSettingCounts.get(modelCode) ?? 0) + 1);
+      }
+    }
+    const hasMultipleSettings = (modelCode: string | null) =>
+      (modelSettingCounts.get(modelCode) ?? 0) > 1;
+    // Aliases share a setting's verification requirements, even when only one name resolves all settings.
+    const multiSettingCodes = new Set(
+      plan.targets
+        .filter(
+          ({ modelCode, templateCode }) => templateCode !== null && hasMultipleSettings(modelCode),
+        )
+        .map(({ templateCode }) => templateCode),
+    );
+    const batch = scope !== 'model' || multiSettingCodes.size > 0;
     const shouldWrite = scope === 'all' || plan.templateCodes.length > 0;
     const items: SwitchItem[] = plan.targets.map((target) => ({
       ...target,
@@ -246,8 +336,9 @@ export class BenefitSafemodeService {
       result: target.error ? 'failed' : 'unverified',
     }));
     const diagnostics = [...before.diagnostics];
-    let error: unknown | null = items.some((item) => item.error !== null)
-      ? benefitError('MODEL_UNRESOLVED', 'Some selected models could not be resolved.')
+    const localError = items.find((item) => item.error)?.error;
+    let error: unknown | null = localError
+      ? benefitError(localError.code, localError.message)
       : null;
     const data: SwitchResult = {
       scope,
@@ -270,8 +361,6 @@ export class BenefitSafemodeService {
       beforeObservedAt: before.observedAt,
       afterObservedAt: null,
     };
-    if (scope === 'model' && items[0]?.error)
-      error = benefitError(items[0].error.code, items[0].error.message);
     let acceptance: 'accepted' | 'rejected' | 'unknown' = 'unknown',
       rejection: { code: string; message: string } | null = null;
     const failures = new Map<string, { code: string; message: string }>();
@@ -284,16 +373,15 @@ export class BenefitSafemodeService {
         const rawResponse = await abortable(
           this.api.callFlatApi<unknown>({
             product: 'freetier',
-            action: scope === 'model' ? 'SwitchSafemode' : 'BatchSwitchSafemode',
-            params:
-              scope === 'model'
-                ? { templateCode: plan.templateCodes[0], safemode: requestedState }
-                : {
-                    Safemode: requestedState,
-                    ...(scope === 'all'
-                      ? { CommodityCodeList: commodities(this.commodityCodes) }
-                      : { TemplateCodeList: plan.templateCodes }),
-                  },
+            action: batch ? 'BatchSwitchSafemode' : 'SwitchSafemode',
+            params: !batch
+              ? { templateCode: plan.templateCodes[0], safemode: requestedState }
+              : {
+                  Safemode: requestedState,
+                  ...(scope === 'all'
+                    ? { CommodityCodeList: commodities(this.commodityCodes) }
+                    : { TemplateCodeList: plan.templateCodes }),
+                },
             signal: timer.signal,
           }),
           timer.signal,
@@ -302,7 +390,6 @@ export class BenefitSafemodeService {
         const raw = object(rawResponse);
         if (!raw)
           throw benefitError('BENEFIT_WRITE_UNVERIFIED', 'The write response must be an object.');
-        const batch = scope !== 'model';
         // The legacy batch wrapper can omit Success, but an explicit null leaves acceptance unknown.
         const success =
           batch && Object.hasOwn(raw, 'Success') ? raw.Success : (raw.Success ?? raw.success);
@@ -404,7 +491,7 @@ export class BenefitSafemodeService {
           }
           // Multiple rows for one submitted template cover only one failure in a selected batch.
           const coveredFailures =
-            scope === 'models' ? rows.length - matchedFailureRows + failures.size : rows.length;
+            scope !== 'all' ? rows.length - matchedFailureRows + failures.size : rows.length;
           const missingFailureDetails = (serverCounts.failed ?? 0) - coveredFailures;
           if (missingFailureDetails > 0) {
             diagnostics.push({
@@ -469,15 +556,22 @@ export class BenefitSafemodeService {
       else if (item.to === requestedState)
         item.result = item.from === requestedState ? 'unchanged' : 'observed_target';
       else item.result = batchAttributionIncomplete ? 'unverified' : 'accepted';
+    }
+    for (const item of uniqueSettingResults(items, scope)) {
       if (item.result === 'observed_target' && item.from !== null && item.from !== item.to)
         data.summary.observedChanged++;
       if (item.result !== 'observed_target') data.summary[item.result]++;
     }
+    const hasMissingDetails = plan.before.instanceDetailsMissing === true;
+    const skippedForMissingDetails = (item: SwitchItem) =>
+      hasMissingDetails && item.result === 'skipped' && item.skipReason === 'quota_incomplete';
+    if (hasMissingDetails) data.resultCompleteness = 'incomplete';
     const eligibilityUnknown = items.some(
       (item) =>
         item.result === 'skipped' &&
         item.skipReason !== 'unsupported' &&
-        item.skipReason !== 'no_valid_quota',
+        item.skipReason !== 'no_valid_quota' &&
+        !skippedForMissingDetails(item),
     );
     if (eligibilityUnknown) {
       error ??= benefitError(
@@ -486,6 +580,22 @@ export class BenefitSafemodeService {
       );
       data.resultCompleteness = 'incomplete';
     }
+    // An accepted write with no readback must not be masked by another model already at target.
+    const missingReadback = (item: SwitchItem) =>
+      scope === 'models' && item.submitted && item.result === 'accepted' && item.to === null;
+    const hasMissingReadback = items.some(missingReadback);
+    const incompleteChange =
+      hasMissingReadback ||
+      items.some(
+        ({ templateCode, result }) =>
+          multiSettingCodes.has(templateCode) && (result === 'accepted' || result === 'unverified'),
+      );
+    if (hasMissingReadback) data.resultCompleteness = 'incomplete';
+    if (incompleteChange)
+      error ??= benefitError(
+        'BENEFIT_WRITE_UNVERIFIED',
+        'Some requested settings could not be confirmed at the target state.',
+      );
     if (
       acceptance === 'rejected' ||
       data.summary.failed ||
@@ -497,9 +607,13 @@ export class BenefitSafemodeService {
           (item) =>
             item.result === 'observed_target' ||
             item.result === 'unchanged' ||
-            item.result === 'accepted',
+            (item.result === 'accepted' &&
+              !missingReadback(item) &&
+              !multiSettingCodes.has(item.templateCode)),
         );
       data.outcome = partial ? 'partial_failure' : 'failed';
+    } else if ((incompleteChange || eligibilityUnknown) && data.summary.observedChanged > 0) {
+      data.outcome = 'partial_failure';
     } else if (data.summary.unverified || error) data.outcome = 'unverified';
     return { data, error };
   }

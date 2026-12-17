@@ -1,4 +1,4 @@
-/** Select the completion tests that run Bash. */
+/** Select the completion tests that require Bash and Zsh. */
 import { defineConfig } from 'vitest/config';
 import baseConfig from '../../vitest.config.js';
 

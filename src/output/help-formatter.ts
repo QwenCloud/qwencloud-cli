@@ -20,6 +20,8 @@ function padCmd(name: string, width: number): string {
   return name.padEnd(width);
 }
 
+type HelpLayout = { width: number; notes: readonly string[]; hintInNotes: boolean };
+
 function styleSectionTitle(text: string): string {
   return isReplMode() ? theme.help.sectionTitle(text) : text;
 }
@@ -52,16 +54,20 @@ function commandNameMaxLength(commands: Command[]): number {
   return Math.max(...commands.map((cmd) => commandNameWithArgs(cmd).length));
 }
 
-function pushCommandRow(lines: string[], indent: string, cmd: Command, maxLen: number): void {
-  const name = styleCommandName(padCmd(commandNameWithArgs(cmd), maxLen + 4));
-  lines.push(`${indent}  ${name}${cmd.description()}`);
+function formatCommandRow(cmd: Command, maxLen: number, indent: string, width?: number): string[] {
+  const name = commandNameWithArgs(cmd);
+  if (width === undefined) {
+    return [`${indent}${styleCommandName(padCmd(name, maxLen + 4))}${cmd.description()}`];
+  }
+  return formatHelpEntry(name, maxLen, cmd.description(), indent, width, styleCommandName, true);
 }
 
 /** Build a fully custom help string for a Command. */
-export function formatHelp(cmd: Command): string {
+export function formatHelp(cmd: Command, layout?: HelpLayout): string {
   const lines: string[] = [];
   const indent = '  ';
-  const helpWidth = resolveHelpWidth(cmd.createHelp());
+  const width = layout?.width;
+  const helpWidth = width ?? resolveHelpWidth(cmd.createHelp());
 
   // --- Usage line ---
   // In REPL mode, strip the root program name ('qwencloud') so help reads
@@ -77,7 +83,11 @@ export function formatHelp(cmd: Command): string {
     }
     p = p.parent;
   }
-  const compact = usesCompactHelp(cmd) || cmd.name() === 'benefit' || ancestors.includes('benefit');
+  const compact =
+    Boolean(layout) ||
+    usesCompactHelp(cmd) ||
+    cmd.name() === 'benefit' ||
+    ancestors.includes('benefit');
   const prefix = ancestors.length ? ancestors.join(' ') + ' ' : '';
   const visibleSubs = cmd.commands.filter((c) => !isHiddenCommand(c));
   const shouldGroupRootCommands = isRoot && visibleSubs.some((c) => getCommandHelpGroup(c));
@@ -105,7 +115,12 @@ export function formatHelp(cmd: Command): string {
   }
 
   const namePart = [prefix, fullName].filter(Boolean).join('');
-  lines.push(`${indent}Usage: ${namePart ? namePart + ' ' : ''}${usageSuffix}`);
+  const usageLine = `Usage: ${namePart ? namePart + ' ' : ''}${usageSuffix}`;
+  lines.push(
+    ...(width === undefined
+      ? [`${indent}${usageLine}`]
+      : formatHelpParagraph(usageLine, indent, width)),
+  );
   lines.push('');
 
   // --- Description ---
@@ -165,12 +180,12 @@ export function formatHelp(cmd: Command): string {
       for (const [groupName, groupCommands] of groupedEntries) {
         lines.push(`${indent}  ${styleGroupTitle(`${groupName}:`)}`);
         for (const sub of groupCommands.sort(compareCommands)) {
-          pushCommandRow(lines, `${indent}  `, sub, maxLen);
+          lines.push(...formatCommandRow(sub, maxLen, `${indent}    `, width));
         }
       }
     } else {
       for (const sub of subs) {
-        pushCommandRow(lines, indent, sub, maxLen);
+        lines.push(...formatCommandRow(sub, maxLen, `${indent}  `, width));
       }
     }
     lines.push('');
@@ -215,7 +230,8 @@ export function formatHelp(cmd: Command): string {
   }
 
   // --- Footer ---
-  if (hasSubcommands) {
+  if (layout?.notes.length) lines.push(...layout.notes);
+  if (hasSubcommands && !layout?.hintInNotes) {
     if (isRoot) {
       lines.push(
         `${indent}Run ${fullName ? fullName + ' ' : ''}<command> --help for command-specific help.`,
