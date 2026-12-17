@@ -130,11 +130,12 @@ export interface RenderInteractiveOptions {
    * multi-line text editor used by support flows).
    */
   altScreen?: boolean;
+  compactAltScreen?: boolean;
   repaintOnResize?: boolean;
   guardAltScreenResize?: boolean;
 }
 
-function protectAlternateScreenOutput(): () => void {
+function protectAlternateScreenOutput(guardAltScreenResize: boolean): () => void {
   const stdout = process.stdout;
   const originalWrite = stdout.write;
   const write = originalWrite.bind(stdout);
@@ -154,7 +155,7 @@ function protectAlternateScreenOutput(): () => void {
     callback?: (error?: Error | null) => void,
   ): boolean => {
     const data = typeof chunk === 'string' ? chunk.replaceAll(ERASE_SCROLLBACK, '') : chunk;
-    if (typeof data === 'string' && data.includes(CLEAR_VISIBLE)) {
+    if (guardAltScreenResize && typeof data === 'string' && data.includes(CLEAR_VISIBLE)) {
       const onWrite = typeof encodingOrCallback === 'function' ? encodingOrCallback : callback;
       onWrite?.(null);
       return true;
@@ -192,7 +193,12 @@ export async function renderInteractive(
   element: React.ReactElement,
   options: RenderInteractiveOptions = {},
 ): Promise<void> {
-  const { altScreen = true, guardAltScreenResize = false, signal } = options;
+  const {
+    altScreen = true,
+    compactAltScreen = false,
+    guardAltScreenResize = false,
+    signal,
+  } = options;
   if (signal?.aborted) return;
 
   // Save existing stdin listeners registered by readline/REPL,
@@ -251,8 +257,8 @@ export async function renderInteractive(
   }
   try {
     if (useAltScreen) {
-      process.stdout.write(ENTER_ALT_SCREEN);
-      if (guardAltScreenResize) restoreAlternateScreenOutput = protectAlternateScreenOutput();
+      process.stdout.write(compactAltScreen ? ENTER_ALT_SCREEN + '\x1b[H' : ENTER_ALT_SCREEN);
+      restoreAlternateScreenOutput = protectAlternateScreenOutput(guardAltScreenResize);
     }
     const { waitUntilExit, unmount } = render(
       <AltScreenContext.Provider value={useAltScreen}>{element}</AltScreenContext.Provider>,

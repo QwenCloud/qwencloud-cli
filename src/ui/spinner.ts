@@ -1,5 +1,6 @@
 import chalk from 'chalk';
 import { theme, colors } from './theme.js';
+import { truncateByDisplayWidth, visibleWidth } from './textWrap.js';
 
 // Braille dot frames — smooth 10-frame cycle (sourced from theme)
 const FRAMES = theme.symbols.spinnerFrames;
@@ -26,14 +27,25 @@ export async function withSpinner<T>(
   if (silent) return fn();
 
   let frame = 0;
-  const write = (text: string) => process.stdout.write(text);
+  let lastFrameWidth = 0;
+  const clearSequence = (columns = process.stdout.columns ?? 80): string =>
+    lastFrameWidth > columns ? '\r\x1b[J' : '\r\x1b[K';
+  const drawFrame = () => {
+    const columns = process.stdout.columns ?? 80;
+    const labelWidth = columns - 6;
+    const symbol = spin(FRAMES[frame]);
+    const content =
+      labelWidth > 0 ? `  ${symbol}  ${truncateByDisplayWidth(label + '…', labelWidth)}` : symbol;
+    process.stdout.write(`${clearSequence(columns)}${content}\r`);
+    lastFrameWidth = visibleWidth(content);
+  };
 
   // Draw first frame immediately so there's no blank gap
-  write(`\r  ${spin(FRAMES[frame])}  ${label}…`);
+  drawFrame();
 
   const timer = setInterval(() => {
     frame = (frame + 1) % FRAMES.length;
-    write(`\r  ${spin(FRAMES[frame])}  ${label}…`);
+    drawFrame();
   }, INTERVAL_MS);
 
   try {
@@ -42,6 +54,6 @@ export async function withSpinner<T>(
   } finally {
     clearInterval(timer);
     // Erase the spinner line completely
-    write('\r\x1b[K');
+    process.stdout.write(clearSequence());
   }
 }

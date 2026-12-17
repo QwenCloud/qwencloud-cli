@@ -8,6 +8,7 @@ import { handleError } from '../../utils/errors.js';
 import { ensureAuthenticated } from '../../auth/credentials.js';
 import { InteractiveTable } from '../../ui/InteractiveTable.js';
 import { renderInteractive } from '../../ui/render.js';
+import { hasInteractiveTableHeight } from '../../ui/useTerminalSize.js';
 import {
   MODEL_LIST_COLUMNS,
   parsePaginationOptions,
@@ -121,7 +122,12 @@ export async function modelsListAction(
     }
 
     // Interactive mode: TTY + table format (--page sets initial page)
-    const isInteractive = !!(process.stdout.isTTY && format !== 'text');
+    const isInteractive = !!(
+      process.stdin.isTTY &&
+      process.stdout.isTTY &&
+      format !== 'text' &&
+      hasInteractiveTableHeight()
+    );
 
     if (isInteractive) {
       const { allModelsWithQuota } = await withSpinner(
@@ -141,6 +147,9 @@ export async function modelsListAction(
         return;
       }
 
+      // Keep the committed page available when a resize ends interactive browsing.
+      const pageViews = new Map<number, ReturnType<typeof buildModelsUiData>>();
+      let staticPage: number | undefined;
       const loadPage = async (pageNum: number): Promise<Record<string, string>[]> => {
         const start = (pageNum - 1) * perPage;
         const pageModels = allModelsWithQuota.slice(start, start + perPage);
@@ -151,6 +160,7 @@ export async function modelsListAction(
         // ModelDetail extends Model, includes free_tier.quota for direct row building
         const modelsWithQuota = pageModels.map((m: any, i: number) => details[i] ?? m);
 
+        pageViews.set(pageNum, buildModelsUiData(modelsWithQuota, details));
         return buildModelRows(modelsWithQuota, details);
       };
 
@@ -176,8 +186,18 @@ export async function modelsListAction(
           initialRows,
           title: 'Models',
           note: anyRetiring ? RETIRING_LEGEND : undefined,
+          onStaticFallback: (number: number) => {
+            staticPage = number;
+          },
         }),
       );
+      if (staticPage !== undefined) {
+        await renderModelsTableInk(pageViews.get(staticPage) ?? pageViews.get(page)!, {
+          title: 'Models',
+          footer: `${allModelsWithQuota.length} models  ·  Page ${staticPage} of ${totalPages}`,
+        });
+        printPaginationFooter(staticPage, totalPages, allModelsWithQuota.length);
+      }
       return;
     }
 

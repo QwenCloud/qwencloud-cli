@@ -79,6 +79,86 @@ export function makeMockApiClient(overrides: Partial<ApiClient> = {}): ApiClient
     searchModels: async () => ({ models: [], total: 0 }),
     fetchQuotasForModels: async (models) => models,
 
+    getUsagePayg: async (opts) => ({
+      period: { from: opts.range.from, to: opts.range.to, timezone: opts.range.timezone },
+      filters: {
+        models: opts.models ?? [],
+        sortField: opts.sortField ?? 'callCount',
+        sortOrder: opts.sortOrder ?? 'desc',
+      },
+      models: [],
+      total: {
+        period: { from: opts.range.from, to: opts.range.to, timezone: opts.range.timezone },
+        scope: { type: 'workspace', id: 'ws-default' },
+        usage: [],
+        raw_usage: [],
+        meta: { as_of: null, data_status: 'empty', collection_status: 'complete', warnings: [] },
+      },
+      totalCount: 0,
+      page: opts.page ?? 1,
+      pageSize: opts.pageSize ?? 20,
+      maxResults: opts.pageSize ?? 20,
+      hasMore: false,
+      meta: { as_of: null, data_status: 'empty', collection_status: 'complete', warnings: [] },
+    }),
+    getUsageConsumptionBreakdown: async (options) => {
+      const period = {
+        from: options.range.from,
+        to: options.range.to,
+        timezone: options.range.timezone,
+      };
+      const meta = {
+        as_of: null,
+        data_status: 'empty' as const,
+        collection_status: 'complete' as const,
+        warnings: [],
+      };
+      const scope = { type: 'workspace' as const, id: 'ws-default' };
+      return {
+        period,
+        scope,
+        model_id: options.model,
+        granularity: options.granularity ?? 'day',
+        stepSeconds:
+          options.granularity === 'minute' ? 60 : options.granularity === 'hour' ? 3600 : 86400,
+        rows: [],
+        total: { period, scope, usage: [], raw_usage: [], meta },
+        meta,
+      };
+    },
+    getUsageConsumptionSummary: async (options) => {
+      const period = {
+        from: options.range.from,
+        to: options.range.to,
+        timezone: options.range.timezone,
+      };
+      const meta = {
+        as_of: null,
+        data_status: 'empty' as const,
+        collection_status: 'complete' as const,
+        warnings: [],
+      };
+      return {
+        period,
+        pay_as_you_go: {
+          ...meta,
+          period,
+          scope: { kind: 'workspace', region: 'ap-southeast-1', id: 'ws-default' },
+          usage: [],
+          raw_usage: [],
+        },
+        token_plan_usage: {
+          ...meta,
+          period,
+          scope: { kind: 'individual', region: 'ap-southeast-1', id: null },
+          granularity: 'day',
+          stepSeconds: 86400,
+          rows: [],
+        },
+        meta,
+        note: 'For free quota use qwencloud benefit free-tier.',
+      };
+    },
     getUsageSummary: async () => ({
       period: { from: '2026-04-01', to: '2026-04-20' },
       free_tier: [],
@@ -92,6 +172,21 @@ export function makeMockApiClient(overrides: Partial<ApiClient> = {}): ApiClient
       granularity: opts.granularity ?? 'day',
       rows: [],
       total: { cost: 0, currency: 'USD' },
+    }),
+    getUsageConsumptionLogs: async (options) => ({
+      period: { from: options.range.from, to: options.range.to, timezone: options.range.timezone },
+      scope: { kind: 'workspace', region: 'ap-southeast-1', id: 'ws-default' },
+      filters: {
+        models: options.models ?? [],
+        statusCodeTypes: [],
+        requestId: options.requestId ?? null,
+      },
+      totalCount: 0,
+      page: options.page ?? 1,
+      pageSize: options.pageSize ?? 20,
+      hasMore: false,
+      items: [],
+      meta: { as_of: null, data_status: 'empty', collection_status: 'complete', warnings: [] },
     }),
     getUsageLogs: async (opts) => ({
       totalCount: 0,

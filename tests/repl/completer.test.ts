@@ -102,12 +102,12 @@ describe('tabCompleter', () => {
 
   it('after flag with known values + space → suggests values', () => {
     const [completions] = tabCompleter('usage breakdown --granularity ');
-    expect(completions).toEqual(['day', 'month', 'quarter']);
+    expect(completions).toEqual(['minute', 'hour', 'day']);
   });
 
   it('partial value after enumerated flag → filtered values', () => {
     const [completions, partial] = tabCompleter('usage breakdown --granularity m');
-    expect(completions).toEqual(['month']);
+    expect(completions).toEqual(['minute']);
     expect(partial).toBe('m');
   });
 
@@ -115,6 +115,30 @@ describe('tabCompleter', () => {
     const [completions] = tabCompleter('usage breakdown --model qwen3-max --');
     expect(completions).not.toContain('--model');
     expect(completions).toContain('--granularity');
+    expect(getGhostSuffix('usage breakdown --model qwen3-max --mod')).toBe('');
+  });
+
+  it('offers another PAYG model through Tab and inline completion', () => {
+    const line = 'usage payg --model qwen3-max --mod';
+    expect(tabCompleter(line)).toEqual([['--model'], '--mod']);
+    expect(getGhostSuffix(line)).toBe('el');
+  });
+
+  it.each([
+    ['--mod', '--model', 'el'],
+    ['--sta', '--status', 'tus'],
+  ])('offers another logs %s filter through Tab and inline completion', (prefix, flag, suffix) => {
+    const line = `usage logs --model qwen3-max --status 4xx ${prefix}`;
+    expect(tabCompleter(line)).toEqual([[flag], prefix]);
+    expect(getGhostSuffix(line)).toBe(suffix);
+  });
+
+  it('keeps PAYG sort field spelling and prioritizes the direct prefix match', () => {
+    const line = 'usage payg --sort-field callC';
+    expect(tabCompleter(line)).toEqual([['callCount', 'callSuccessCount'], 'callC']);
+    expect(getGhostSuffix(line)).toBe('ount');
+    expect(tabCompleter('usage payg --sort-field calls')).toEqual([['callSuccessCount'], 'calls']);
+    expect(getGhostSuffix('usage payg --sort-field callS')).toBe('uccessCount');
   });
 
   it('unknown top command → empty', () => {
@@ -343,4 +367,15 @@ describe('unknownCommandMsg', () => {
     const msg = stripAnsi(unknownCommandMsg('bogus list'));
     expect(msg).not.toContain('Did you mean');
   });
+});
+
+it('completes PAYG filters and rolling periods for usage commands', () => {
+  expect(tabCompleter('usage payg --sort-o')[0]).toContain('--sort-order');
+  expect(tabCompleter('usage payg --sort-order n')[0]).toContain('none');
+  expect(tabCompleter('usage payg --page-size ')[0]).toEqual(['10', '20', '50']);
+  expect(tabCompleter('usage payg --page-size 2')[0]).toEqual(['20']);
+  expect(tabCompleter('usage payg --period 6')[0]).toContain('6h');
+  expect(tabCompleter('usage payg --period month')[0]).toEqual([]);
+  expect(tabCompleter('usage logs --period 3')).toEqual([['3h'], '3']);
+  expect(tabCompleter('usage logs --period 6')).toEqual([['6h'], '6']);
 });

@@ -13,6 +13,7 @@ import { renderTextSupportList } from '../../output/text/support.js';
 import { handleError, invalidArgError } from '../../utils/errors.js';
 import { InteractiveTable } from '../../ui/InteractiveTable.js';
 import { renderInteractive } from '../../ui/render.js';
+import { hasInteractiveTableHeight } from '../../ui/useTerminalSize.js';
 import type { Column } from '../../ui/Table.js';
 import { theme } from '../../ui/theme.js';
 import { addExamples } from '../../utils/commander-helpers.js';
@@ -120,15 +121,17 @@ export function supportListAction(cmd: Command, getClient: ClientFactory) {
         return;
       }
 
-      // Table mode: interactive TUI when attached to a TTY,
-      // plain text fallback when piped or redirected.
-      if (process.stdin.isTTY && process.stdout.isTTY) {
+      // A short terminal uses the same complete static output as redirected commands.
+      if (process.stdin.isTTY && process.stdout.isTTY && hasInteractiveTableHeight()) {
         const initialRows = toRows(vm.items);
+        const pageViews = new Map([[page, vm]]);
+        let staticPage: number | undefined;
 
         const loadPage = async (p: number): Promise<Record<string, string>[]> => {
           if (p === page) return initialRows;
           const r = await client.supportService.listTickets({ page: p, pageSize });
           const v = buildSupportListViewModel(r.tickets, r.page, r.pageSize, r.total);
+          pageViews.set(p, v);
           return toRows(v.items);
         };
 
@@ -141,8 +144,12 @@ export function supportListAction(cmd: Command, getClient: ClientFactory) {
             initialPage: page,
             initialRows,
             title: 'Support Tickets',
+            onStaticFallback: (number: number) => {
+              staticPage = number;
+            },
           }),
         );
+        if (staticPage !== undefined) renderTextSupportList(pageViews.get(staticPage) ?? vm);
         return;
       }
 

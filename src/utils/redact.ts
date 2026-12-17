@@ -9,13 +9,20 @@ export function redactToken(value: string): string {
 }
 
 const SECRET_KEY =
-  /^(?:authorization|access[_-]?token|cliAccessToken|refresh[_-]?token|api[_-]?key|password|secret|token)$/i;
+  /^(?:authorization|access[_-]?token|cliAccessToken|refresh[_-]?token|api[_-]?key|password|secret|token|dataDownloadUrl)$/i;
+// Keep the literal URL from embedded JSON, including escapes such as \u0026.
+// A trailing backslash before a closing quote belongs to the wrapper.
+const DOWNLOAD_URL_IN_TEXT =
+  /\bdataDownloadUrl[\\'"]*\s*[:=]\s*[\\'"]*(https?:[^\s"'<>}]*[^\s"'<>}\\])/giu;
 
 /** Sanitize a detached diagnostic value, including repeated credentials in free text. */
 export function redactSensitiveValue(value: unknown, knownSecrets: string[] = []): unknown {
   const secrets = new Set(knownSecrets.filter(Boolean));
   const collect = (input: unknown): void => {
     if (typeof input === 'string') {
+      for (const match of input.matchAll(DOWNLOAD_URL_IN_TEXT)) {
+        if (match[1]) secrets.add(match[1]);
+      }
       try {
         const decoded: unknown = JSON.parse(input);
         if (decoded !== input) collect(decoded);
@@ -33,6 +40,8 @@ export function redactSensitiveValue(value: unknown, knownSecrets: string[] = []
     }
   };
   collect(value);
+  // Mask empty fields by key only. Splitting on an empty secret corrupts every message.
+  secrets.delete('');
   const clean = (input: unknown): unknown => {
     if (typeof input === 'string') {
       let result = input;

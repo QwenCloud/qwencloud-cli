@@ -19,6 +19,7 @@ import { registerCompletionCommand } from './commands/completion.js';
 import { registerVersionCommand, registerUpdateCommand } from './commands/version.js';
 import { formatCmd } from './utils/runtime-mode.js';
 import { registerUsageCommands } from './commands/usage/index.js';
+import { formatUsageHelp } from './commands/usage/help.js';
 import { registerBenefitCommands } from './commands/benefit/index.js';
 import { registerAuthCommands } from './commands/auth/index.js';
 import { registerDocsCommands } from './commands/docs/index.js';
@@ -43,7 +44,12 @@ import { EXIT_CODES } from './utils/exit-codes.js';
 
 function applyCustomHelp(cmd: Command, force = false): void {
   cmd.configureHelp({
-    formatHelp: () => formatHelp(cmd),
+    formatHelp: () =>
+      cmd.name() === 'usage' ||
+      (cmd.parent?.name() === 'usage' &&
+        ['summary', 'payg', 'breakdown', 'logs', 'free-tier'].includes(cmd.name()))
+        ? formatUsageHelp(cmd)
+        : formatHelp(cmd),
   });
   cmd.helpOption('-h, --help', 'Show this help');
   for (const sub of cmd.commands) {

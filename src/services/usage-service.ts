@@ -12,6 +12,19 @@ import type {
 } from '../types/usage.js';
 
 import type { ApiClient } from '../api/api-client.js';
+import { UsageConsumptionLogsService } from './usage/logs.js';
+import { UsageConsumptionSummaryService } from './usage/summary.js';
+import { UsageTelemetryService } from './usage/telemetry.js';
+import type {
+  UsageConsumptionLogsOptions,
+  UsageConsumptionLogsResponse,
+  UsageConsumptionSummaryOptions,
+  UsageConsumptionSummaryResponse,
+  UsagePaygOptions,
+  UsagePaygResponse,
+  UsageConsumptionBreakdownOptions,
+  UsageConsumptionBreakdownResponse,
+} from '../types/usage-consumption.js';
 import type { CachedFetcher } from '../types/cache.js';
 import type { BillingService } from './billing-service.js';
 import type { FreetierService } from './freetier-service.js';
@@ -108,6 +121,9 @@ interface RawUsageLogsResponse {
 }
 
 export class UsageService {
+  private readonly consumptionLogsService: UsageConsumptionLogsService;
+  private readonly consumptionSummaryService: UsageConsumptionSummaryService;
+  private readonly telemetryService: UsageTelemetryService;
   constructor(
     private readonly apiClient: ApiClient,
     private readonly billingService: BillingService,
@@ -117,7 +133,33 @@ export class UsageService {
     // CachedFetcher is reserved for future TTL caching of telemetry windows;
     // wired through DI so the test harness can pre-stub the future cache key.
     private readonly _cache?: CachedFetcher,
-  ) {}
+  ) {
+    this.telemetryService = new UsageTelemetryService(apiClient);
+    this.consumptionSummaryService = new UsageConsumptionSummaryService(apiClient);
+    this.consumptionLogsService = new UsageConsumptionLogsService(apiClient);
+  }
+
+  getUsagePayg(options: UsagePaygOptions): Promise<UsagePaygResponse> {
+    return this.telemetryService.getPaygUsage(options);
+  }
+
+  getUsageConsumptionBreakdown(
+    options: UsageConsumptionBreakdownOptions,
+  ): Promise<UsageConsumptionBreakdownResponse> {
+    return this.telemetryService.getPaygBreakdown(options);
+  }
+
+  getUsageConsumptionLogs(
+    options: UsageConsumptionLogsOptions,
+  ): Promise<UsageConsumptionLogsResponse> {
+    return this.consumptionLogsService.getLogs(options);
+  }
+
+  getUsageConsumptionSummary(
+    options: UsageConsumptionSummaryOptions,
+  ): Promise<UsageConsumptionSummaryResponse> {
+    return this.consumptionSummaryService.getSummary(options);
+  }
 
   /**
    * Cross-source usage summary for a date range. Defaults to month-to-date.

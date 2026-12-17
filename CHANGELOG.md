@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.10.0] - 2026-12-16
+
+### Added
+
+- Added `--workspace` to select a workspace for pay-as-you-go (PAYG) usage queries.
+- Added individual Token Plan usage history to `usage summary`.
+
+### Changed
+
+- Changed `usage payg` to show totals for all matching models alongside paginated results.
+- Changed `usage breakdown` to show a single model's usage by minute, hour, or day.
+- Changed `usage logs` to show PAYG consumption for each request.
+
+### Deprecated
+
+- `usage free-tier` no longer returns quota data. Use `benefit free-tier` to check the remaining free quota for each model in your account.
+
 ## [1.9.0] - 2026-12-09
 
 ### Added

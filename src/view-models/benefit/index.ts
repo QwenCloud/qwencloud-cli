@@ -1,7 +1,9 @@
+import { groupModelChanges } from '../../output/benefit-json.js';
 import type {
   CouponResult,
   QuotaResult,
   StatusResult,
+  SafeState,
   SwitchResult,
   SwitchReason,
   SwitchItem,
@@ -9,6 +11,7 @@ import type {
 import type { Column } from '../../ui/Table.js';
 import { formatTextTable } from '../../output/format.js';
 import { isUnfilteredEmptyQuota, modelQuotaDetails } from '../../services/benefit/quota-utils.js';
+import { uniqueSettingResults } from '../../services/benefit/common.js';
 import { stripAnsi, visibleWidth } from '../../ui/textWrap.js';
 import { couponAmountText } from '../../utils/benefit-values.js';
 import { formatBenefitAmount } from './format.js';
@@ -127,8 +130,12 @@ const switchReasonLabels: Record<SwitchReason, string> = {
   no_valid_quota: 'no valid free quota',
 };
 export function buildStatusViewModel(data: StatusResult): BenefitViewModel {
+  const { modelCount, settingCount, on, off, unknown } = data.summary;
+  const associationNotes = data.diagnostics
+    .filter(({ code }) => code === 'MODEL_ASSOCIATION_UNCONFIRMED')
+    .map(({ message }) => value(message));
   return {
-    title: `Free Quota Only Status (${data.summary.models} models, ${data.summary.on} on / ${data.summary.off} off${data.summary.unknown ? ` / ${data.summary.unknown} unknown` : ''})`,
+    title: `Free Quota Only Status (${modelCount} ${modelCount === 1 ? 'model' : 'models'}, ${settingCount} ${settingCount === 1 ? 'setting' : 'settings'}, ${on} on / ${off} off${unknown ? ` / ${unknown} unknown` : ''})`,
     columns: [
       { key: 'model', header: 'Model' },
       { key: 'state', header: 'Status' },
@@ -148,6 +155,7 @@ export function buildStatusViewModel(data: StatusResult): BenefitViewModel {
     footer: [
       ...(!data.items.length ? ['No matching free quota only settings.'] : []),
       ...footer(data),
+      ...associationNotes,
     ],
   };
 }
@@ -189,6 +197,19 @@ export function buildCouponViewModel(data: CouponResult): BenefitViewModel {
     ],
   };
 }
+const changeResultLabels: Record<SwitchItem['result'], string> = {
+  observed_target: 'success',
+  unchanged: 'unchanged',
+  skipped: 'skipped',
+  accepted: 'not changed',
+  failed: 'failed',
+  unverified: 'request unknown',
+};
+
+function changeResultLabel(result: SwitchItem['result'], stateUnknown: boolean): string {
+  return result === 'accepted' && stateUnknown ? 'state unknown' : changeResultLabels[result];
+}
+
 const cannotSwitch = (item: SwitchItem): boolean =>
   item.switchReason === 'unsupported' || item.switchReason === 'no_valid_quota';
 function changePresentation(data: SwitchResult) {
@@ -208,7 +229,7 @@ function changePresentation(data: SwitchResult) {
       ),
   );
   const counts = { success: 0, unchanged: 0, skipped: 0, notChanged: 0, failed: 0, unverified: 0 };
-  for (const item of items) {
+  for (const item of uniqueSettingResults(items, data.scope)) {
     if (item.result === 'observed_target') counts.success++;
     else if (item.result === 'accepted') {
       if (item.to === null) counts.unverified++;
@@ -216,6 +237,8 @@ function changePresentation(data: SwitchResult) {
     } else if (item.result === 'unverified') counts.unverified++;
     else counts[item.result]++;
   }
+  const groupedItems = groupModelChanges(items, data.scope);
+  const hasGroupedChanges = groupedItems.some((item) => item.modelChanges);
   const associatedFailures = new Set(
     items.flatMap((item) =>
       item.result === 'failed' &&
@@ -228,7 +251,7 @@ function changePresentation(data: SwitchResult) {
   ).size;
   // Selected batches report missing and unassociated details directly from the receipt.
   const unassociatedFailures =
-    data.scope === 'models'
+    data.scope !== 'all'
       ? unassociated.length
       : Math.max(
           unassociated.length,
@@ -241,6 +264,13 @@ function changePresentation(data: SwitchResult) {
     unassociatedFailures > 0 ||
     data.outcome === 'failed' ||
     data.outcome === 'partial_failure';
+  const scopeDiagnostics = data.diagnostics.filter(
+    ({ code }) => code === 'MODEL_SWITCH_SCOPE_INCOMPLETE',
+  );
+  const incompleteModels = new Set(scopeDiagnostics.map(({ modelCode }) => modelCode));
+  const hasUnprocessedSettings =
+    data.outcome === 'success' &&
+    (scopeDiagnostics.length > 0 || items.some((item) => item.skipReason === 'quota_incomplete'));
   const incomplete = data.resultCompleteness === 'incomplete' || data.outcome === 'unverified';
   const accepted = items.some((item) => item.result === 'accepted');
   const needsRecheck =
@@ -249,25 +279,35 @@ function changePresentation(data: SwitchResult) {
   const notes = [
     hasFailure
       ? `Operation result: ${data.outcome === 'partial_failure' ? 'partially failed' : 'failed'}.`
-      : incomplete || items.some((item) => item.result === 'unverified')
-        ? 'Operation result: not confirmed.'
-        : accepted
-          ? counts.notChanged
-            ? needsRecheck
-              ? 'Operation result: accepted; some models did not reach the target state.'
-              : 'Operation result: accepted; models that cannot be switched were not changed.'
-            : 'Operation result: accepted; new switch states could not be confirmed.'
-          : 'Operation result: completed.',
+      : hasUnprocessedSettings
+        ? 'Operation completed with unprocessed settings.'
+        : incomplete || items.some((item) => item.result === 'unverified')
+          ? 'Operation result: not confirmed.'
+          : accepted
+            ? counts.notChanged
+              ? needsRecheck
+                ? 'Operation result: accepted; some models did not reach the target state.'
+                : 'Operation result: accepted; models that cannot be switched were not changed.'
+              : 'Operation result: accepted; new switch states could not be confirmed.'
+            : 'Operation result: completed.',
   ];
+  if (hasGroupedChanges) notes.push('Counts reflect individual settings for the selected models.');
   if (counts.unverified)
     notes.push('Some write responses or new switch states could not be confirmed.');
-  if (counts.notChanged)
+  if (counts.notChanged) {
+    const subject = hasGroupedChanges ? 'setting' : 'model';
     notes.push(
-      `Not changed: ${counts.notChanged} model${counts.notChanged === 1 ? ' remains' : 's remain'} different from target ${data.requestedState}; see each model's reason.`,
+      `Not changed: ${counts.notChanged} ${subject}${counts.notChanged === 1 ? ' remains' : 's remain'} different from target ${data.requestedState}; see each model's reason.`,
     );
+  }
   if (counts.skipped)
-    notes.push("Skipped models were not submitted; see each model's eligibility reason.");
-  if (incomplete) notes.push('Result verification is incomplete.');
+    notes.push(
+      hasGroupedChanges
+        ? 'Skipped settings were not submitted. See the reason for each model.'
+        : "Skipped models were not submitted; see each model's eligibility reason.",
+    );
+  notes.push(...scopeDiagnostics.map(({ message }) => message));
+  if (incomplete && !hasUnprocessedSettings) notes.push('Result verification is incomplete.');
   if (missingDetails) {
     notes.push(
       `The service reported ${missingDetails} failed processing item${missingDetails === 1 ? '' : 's'} without failure details.`,
@@ -293,10 +333,16 @@ function changePresentation(data: SwitchResult) {
     )
   )
     notes.push('Writes are not automatically retried.');
-  return { items, counts, notes };
+  return { items: groupedItems, counts, notes, incompleteModels, hasGroupedChanges };
+}
+
+function summarizeSettingState(states: (SafeState | null)[]): string {
+  const observed = new Set(states);
+  if (observed.has('on') && observed.has('off')) return 'mixed';
+  return observed.size === 1 ? value(states[0]) : 'unknown';
 }
 export function buildSwitchViewModel(data: SwitchResult): BenefitViewModel {
-  const { items, counts, notes } = changePresentation(data);
+  const { items, counts, notes, incompleteModels, hasGroupedChanges } = changePresentation(data);
   const columns: Column[] = [
     { key: 'success', header: 'Updated' },
     { key: 'unchanged', header: 'Unchanged' },
@@ -310,7 +356,10 @@ export function buildSwitchViewModel(data: SwitchResult): BenefitViewModel {
   );
   const visible = items.filter(
     (i) =>
-      data.scope === 'model' || ['failed', 'skipped', 'unverified', 'accepted'].includes(i.result),
+      data.scope === 'model' ||
+      i.modelChanges !== undefined ||
+      incompleteModels.has(i.modelCode ?? undefined) ||
+      ['failed', 'skipped', 'unverified', 'accepted'].includes(i.result),
   );
   return {
     title: `Free Quota Only Update (${data.scope === 'all' ? 'account-wide' : `${data.summary.requestedModels} requested models`}, target: ${data.requestedState})`,
@@ -331,35 +380,77 @@ export function buildSwitchViewModel(data: SwitchResult): BenefitViewModel {
       { key: 'to', header: 'To' },
       { key: 'result', header: 'Result' },
       { key: 'diagnosis', header: 'Reason' },
+      ...(hasGroupedChanges ? [{ key: 'settings', header: 'Settings' }] : []),
     ],
-    rows: visible.map((i) => ({
-      model: value(i.modelCode),
-      from: value(i.from),
-      to: value(i.to),
-      result:
-        i.result === 'observed_target'
-          ? 'success'
-          : i.result === 'accepted'
-            ? i.to === null
-              ? 'state unknown'
-              : 'not changed'
+    rows: visible.map((i) => {
+      const scopeIncomplete = incompleteModels.has(i.modelCode ?? undefined);
+      const grouped = i.modelChanges;
+      if (grouped) {
+        const counts = grouped.counts;
+        const partlyApplied =
+          counts.observed_target > 0 || (counts.failed > 0 && counts.unchanged > 0);
+        const remaining = counts.failed + counts.skipped + counts.accepted + counts.unverified;
+        const acceptedStateUnknown = grouped.settings.some(
+          (setting) => setting.result === 'accepted' && setting.to === null,
+        );
+        return {
+          model: value(i.modelCode),
+          from: summarizeSettingState(grouped.settings.map(({ from }) => from)),
+          to: summarizeSettingState(grouped.settings.map(({ to }) => to)),
+          settings: grouped.settings
+            .map(
+              ({ from, to, result }) =>
+                `${value(from)} → ${value(to)} (${changeResultLabel(result, to === null)})`,
+            )
+            .join(', '),
+          result:
+            remaining || scopeIncomplete
+              ? partlyApplied
+                ? 'partially applied'
+                : changeResultLabel(i.result, acceptedStateUnknown)
+              : counts.observed_target
+                ? 'success'
+                : 'unchanged',
+          diagnosis: [
+            counts.observed_target && `${counts.observed_target} updated`,
+            counts.unchanged && `${counts.unchanged} unchanged`,
+            counts.failed && `${counts.failed} failed`,
+            counts.skipped && `${counts.skipped} skipped`,
+            counts.accepted && `${counts.accepted} target not confirmed`,
+            counts.unverified && `${counts.unverified} unverified`,
+            ...grouped.reasons.map(value),
+            ...grouped.eligibilityReasons.map((reason) => switchReasonLabels[reason]),
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        };
+      }
+      return {
+        model: value(i.modelCode),
+        from: value(i.from),
+        to: value(i.to),
+        ...(hasGroupedChanges ? { settings: '—' } : {}),
+        result:
+          scopeIncomplete && i.result === 'observed_target'
+            ? 'partially applied'
+            : scopeIncomplete && i.result === 'unchanged'
+              ? 'scope incomplete'
+              : changeResultLabel(i.result, i.to === null),
+        diagnosis: i.error
+          ? value(i.error.message)
+          : i.result === 'skipped'
+            ? `Not submitted: ${i.skipReason ? switchReasonLabels[i.skipReason] : 'eligibility unknown'}.`
             : i.result === 'unverified'
-              ? 'request unknown'
-              : i.result,
-      diagnosis: i.error
-        ? value(i.error.message)
-        : i.result === 'skipped'
-          ? `Not submitted: ${i.skipReason ? switchReasonLabels[i.skipReason] : 'eligibility unknown'}.`
-          : i.result === 'unverified'
-            ? `Write response not confirmed; observed state: ${value(i.to)}.`
-            : i.result === 'accepted'
-              ? i.to === null
-                ? 'Request accepted; new switch state unavailable.'
-                : i.switchReason
-                  ? `${cannotSwitch(i) ? 'Cannot switch' : 'Current eligibility'}: ${switchReasonLabels[i.switchReason]}.`
-                  : `Request accepted; switch remains ${i.to} (target: ${data.requestedState}).`
-              : '—',
-    })),
+              ? `Write response not confirmed; observed state: ${value(i.to)}.`
+              : i.result === 'accepted'
+                ? i.to === null
+                  ? 'Request accepted; new switch state unavailable.'
+                  : i.switchReason
+                    ? `${cannotSwitch(i) ? 'Cannot switch' : 'Current eligibility'}: ${switchReasonLabels[i.switchReason]}.`
+                    : `Request accepted; switch remains ${i.to} (target: ${data.requestedState}).`
+                : '—',
+      };
+    }),
     details: visible.map(() => []),
     footer: notes,
   };

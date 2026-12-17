@@ -7,6 +7,7 @@ import { handleError } from '../../utils/errors.js';
 import { ensureAuthenticated } from '../../auth/credentials.js';
 import { InteractiveTable } from '../../ui/InteractiveTable.js';
 import { renderInteractive } from '../../ui/render.js';
+import { hasInteractiveTableHeight } from '../../ui/useTerminalSize.js';
 import {
   MODEL_LIST_COLUMNS,
   parsePaginationOptions,
@@ -117,9 +118,17 @@ export async function modelsSearchAction(
     }
 
     // Interactive mode: TTY + table format (--page sets initial page)
-    const isInteractive = !!(process.stdin.isTTY && process.stdout.isTTY && format !== 'text');
+    const isInteractive = !!(
+      process.stdin.isTTY &&
+      process.stdout.isTTY &&
+      format !== 'text' &&
+      hasInteractiveTableHeight()
+    );
 
     if (isInteractive) {
+      // Keep the committed page available when a resize ends interactive browsing.
+      const pageViews = new Map<number, ReturnType<typeof buildModelsUiData>>();
+      let staticPage: number | undefined;
       const loadPage = async (pageNum: number): Promise<Record<string, string>[]> => {
         const start = (pageNum - 1) * perPage;
         const pageModels = allModelsWithQuota.slice(start, start + perPage);
@@ -128,6 +137,7 @@ export async function modelsSearchAction(
         const details = await client.getModels(pageModels.map((m) => m.id));
 
         const modelsWithQuota = pageModels.map((m, i) => details[i] ?? m);
+        pageViews.set(pageNum, buildModelsUiData(modelsWithQuota, details));
         return buildModelRows(modelsWithQuota, details);
       };
 
@@ -153,8 +163,19 @@ export async function modelsSearchAction(
           title: 'Models',
           subtitle: `Search: "${query}"`,
           note: anyRetiring ? RETIRING_LEGEND : undefined,
+          onStaticFallback: (number: number) => {
+            staticPage = number;
+          },
         }),
       );
+      if (staticPage !== undefined) {
+        await renderModelsTableInk(pageViews.get(staticPage) ?? pageViews.get(page)!, {
+          title: 'Models',
+          subtitle: `Search: "${query}"`,
+          footer: `${totalModels} models  ·  Page ${staticPage} of ${totalPages}`,
+        });
+        printPaginationFooter(staticPage, totalPages, totalModels);
+      }
       return;
     }
 

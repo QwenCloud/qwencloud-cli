@@ -222,15 +222,17 @@ describe('billing payg-breakdown help examples', () => {
 
     let stdout = '';
     let stderr = '';
-    const program = new Command('qwencloud').configureHelp({ formatHelp }).configureOutput({
-      getOutHasColors: () => false,
-      writeOut: (text) => {
-        stdout += text;
-      },
-      writeErr: (text) => {
-        stderr += text;
-      },
-    });
+    const program = new Command('qwencloud')
+      .configureHelp({ formatHelp: (cmd) => formatHelp(cmd) })
+      .configureOutput({
+        getOutHasColors: () => false,
+        writeOut: (text) => {
+          stdout += text;
+        },
+        writeErr: (text) => {
+          stderr += text;
+        },
+      });
     const billing = program.command('billing');
     const getClient = vi.fn(async () => {
       throw new Error('Help must not create an API client');

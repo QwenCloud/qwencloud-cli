@@ -6,7 +6,7 @@
 
 > Official command-line tool for [QwenCloud](https://www.qwencloud.com/). Discover models, check usage, manage authentication, and diagnose local setup from a terminal or an AI agent runtime.
 
-![Version](https://img.shields.io/badge/version-1.9.0-blue)
+![Version](https://img.shields.io/badge/version-1.10.0-blue)
 ![Node](https://img.shields.io/badge/node-%3E%3D20-green)
 ![License](https://img.shields.io/badge/license-Apache--2.0-green)
 
@@ -23,7 +23,7 @@ QwenCloud is an AI-native cloud for models, tools, and apps. It provides hosted 
 - **Interactive and one-shot modes**: run `qwencloud` with no arguments for a REPL, or pass a command for scripts, CI, and agent tools.
 - **Model invocation command family**: call chat, image, video, and speech models directly via `chat`, `image`, `video`, `audio`, and `task`, with streaming output, file downloads, and async task polling.
 - **Agent-ready contract**: commands support `--format json`, standardized exit codes, parseable JSON errors, and `--quiet` for exit-code-only checks.
-- **Model and usage workflows**: browse models, inspect model metadata, search by keyword, and review Free Tier, Coding Plan, and PAYG usage.
+- **Model and usage workflows**: browse models, inspect model metadata, search by keyword, and review PAYG consumption and personal Token Plan historical consumption.
 - **Account benefits**: query current model quotas and coupons, inspect free quota only settings, and change a single model, selected models, or all model products.
 - **Token Plan subscriptions**: browse individual and team prices, quota windows, and supported models; inspect your subscriptions, remaining credits, and team seat summaries and details.
 - **Native credential storage**: credentials are stored in the OS keychain when available, with an encrypted file fallback. No `keytar` or native Node binding is required.
@@ -89,7 +89,7 @@ Use one-shot commands and request JSON explicitly:
 ```bash
 qwencloud auth status --format json
 qwencloud models list --all --format json
-qwencloud usage summary --period month --format json
+qwencloud usage summary --period week --format json
 qwencloud doctor --format json
 ```
 
@@ -116,13 +116,17 @@ Browse available models and inspect their modality, free tier quota, and pricing
 
 ![QwenCloud CLI models list](./assets/models_list.png)
 
-Review account usage across Free Tier, Coding Plan, and PAYG in one command:
+Review PAYG consumption and individual Token Plan historical consumption:
 
-![QwenCloud CLI usage summary](./assets/usage_summary.png)
+```bash
+qwencloud usage summary --format json
+```
 
 Drill into free tier quota status when you need to choose a model with remaining trial capacity:
 
-![QwenCloud CLI free tier usage](./assets/usage_freetier.png)
+```bash
+qwencloud benefit free-tier --format json
+```
 
 Run diagnostics to verify authentication, network access, configuration, and shell completion:
 
@@ -132,24 +136,24 @@ Run diagnostics to verify authentication, network access, configuration, and she
 
 ## Commands
 
-| Area             | Commands                                                                                                              | Common flags                                                                                                                   |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Model invocation | `chat create`, `image generate`, `video generate`, `audio transcribe`, `audio speech`, `task get`                     | `--model`, `--stream`, `--size`, `--image`, `--voice`, `--out`, `--no-wait`, `--timeout`, `--request`, `--api-key`, `--format` |
-| Auth             | `auth login`, `auth logout`, `auth status`                                                                            | `--init-only`, `--complete`, `--timeout`, `--format`                                                                           |
-| Benefits | `benefit free-tier`, `benefit free-tier free-quota-only status`, `benefit free-tier free-quota-only set`, `benefit coupon` | `--model`, `--models`, `--all`, `--confirm`, `--status`, `--type`, `--page`, `--page-size`, `--format` |
-| Models           | `models list`, `models info`, `models search`                                                                         | `--input`, `--output`, `--all`, `--verbose`, `--page`, `--per-page`, `--format`                                                |
-| Usage            | `usage summary`, `usage breakdown`, `usage free-tier` (deprecated), `usage payg`, `usage logs`                                     | `--period`, `--from`, `--to`, `--days`, `--model`, `--granularity`, `--format`                                                 |
-| Billing          | `billing overview`, `billing total-due`, `billing payg-breakdown`, `billing limit`, `billing payment-method list`, `billing payment-method bind`, `billing summary` (deprecated), `billing breakdown` (deprecated) | `--from`, `--to`, `--charge-type`, `--granularity`, `--list-filter-values`, `--service`, `--model`, `--page`, `--page-size`, `--format`   |
-| Workspace        | `workspace list`, `workspace limit`                                                                                   | `--format`                                                                                                                     |
-| Subscription     | `subscription status`, `subscription orders`                                                                          | `--plan`, `--payment-status`, `--order-id`, `--type`, `--detail`, `--page`, `--page-size`, `--format`     |
-| Token Plan       | `subscription tokenplan list`, `subscription tokenplan status`, `subscription tokenplan seats`, `subscription tokenplan addons list` | `--edition`, `--billing-cycle`, `--include-models`, `--seat-type`, `--assignment`, `--status`, `--page`, `--page-size`, `--format` |
-| Docs             | `docs search`, `docs view`                                                                                            | `--format`                                                                                                                     |
-| Support          | `support list`, `support view`, `support create`, `support reply`, `support close`, `support rate`                    | `--format`                                                                                                                     |
-| Plugins          | `plugin list`, `plugin install`, `plugin update`, `plugin uninstall`, `plugin init`, `plugin validate`                | `--name`, `--command`, `--force`, `--format`                                                                                   |
-| Config           | `config list`, `config get`, `config set`, `config unset`                                                             | `--format`                                                                                                                     |
-| Diagnostics      | `doctor`                                                                                                              | `--format`                                                                                                                     |
-| Shell            | `completion install`, `completion generate`                                                                           | `--shell`                                                                                                                      |
-| Version          | `version`                                                                                                             | `--check`                                                                                                                      |
+| Area             | Commands                                                                                                                                                                                                           | Common flags                                                                                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Model invocation | `chat create`, `image generate`, `video generate`, `audio transcribe`, `audio speech`, `task get`                                                                                                                  | `--model`, `--stream`, `--size`, `--image`, `--voice`, `--out`, `--no-wait`, `--timeout`, `--request`, `--api-key`, `--format`                                      |
+| Auth             | `auth login`, `auth logout`, `auth status`                                                                                                                                                                         | `--init-only`, `--complete`, `--timeout`, `--format`                                                                                                                |
+| Benefits         | `benefit free-tier`, `benefit free-tier free-quota-only status`, `benefit free-tier free-quota-only set`, `benefit coupon`                                                                                         | `--model`, `--models`, `--all`, `--confirm`, `--status`, `--type`, `--page`, `--page-size`, `--format`                                                              |
+| Models           | `models list`, `models info`, `models search`                                                                                                                                                                      | `--input`, `--output`, `--all`, `--verbose`, `--page`, `--per-page`, `--format`                                                                                     |
+| Usage            | `usage summary`, `usage breakdown`, `usage free-tier` (deprecated), `usage payg`, `usage logs`                                                                                                                     | `--period`, `--from`, `--to`, `--days`, `--workspace`, `--model`, `--granularity`, `--status`, `--request-id`, `--page`, `--page-size`, `--sort-field`, `--sort-order`, `--format` |
+| Billing          | `billing overview`, `billing total-due`, `billing payg-breakdown`, `billing limit`, `billing payment-method list`, `billing payment-method bind`, `billing summary` (deprecated), `billing breakdown` (deprecated) | `--from`, `--to`, `--charge-type`, `--granularity`, `--list-filter-values`, `--service`, `--model`, `--page`, `--page-size`, `--format`                             |
+| Workspace        | `workspace list`, `workspace limit`                                                                                                                                                                                | `--format`                                                                                                                                                          |
+| Subscription     | `subscription status`, `subscription orders`                                                                                                                                                                       | `--plan`, `--payment-status`, `--order-id`, `--type`, `--detail`, `--page`, `--page-size`, `--format`                                                               |
+| Token Plan       | `subscription tokenplan list`, `subscription tokenplan status`, `subscription tokenplan seats`, `subscription tokenplan addons list`                                                                               | `--edition`, `--billing-cycle`, `--include-models`, `--seat-type`, `--assignment`, `--status`, `--page`, `--page-size`, `--format`                                  |
+| Docs             | `docs search`, `docs view`                                                                                                                                                                                         | `--format`                                                                                                                                                          |
+| Support          | `support list`, `support view`, `support create`, `support reply`, `support close`, `support rate`                                                                                                                 | `--format`                                                                                                                                                          |
+| Plugins          | `plugin list`, `plugin install`, `plugin update`, `plugin uninstall`, `plugin init`, `plugin validate`                                                                                                             | `--name`, `--command`, `--force`, `--format`                                                                                                                        |
+| Config           | `config list`, `config get`, `config set`, `config unset`                                                                                                                                                          | `--format`                                                                                                                                                          |
+| Diagnostics      | `doctor`                                                                                                                                                                                                           | `--format`                                                                                                                                                          |
+| Shell            | `completion install`, `completion generate`                                                                                                                                                                        | `--shell`                                                                                                                                                           |
+| Version          | `version`                                                                                                                                                                                                          | `--check`                                                                                                                                                           |
 
 Use `billing payg-breakdown --granularity day` for daily charge items. Filter them with `--api-key-id`, `--workspace-id`, `--fee-type`, or `--production-step`. Use `--group-by` with the legacy `billing breakdown` command.
 

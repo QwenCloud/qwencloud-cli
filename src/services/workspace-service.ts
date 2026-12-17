@@ -19,8 +19,43 @@ interface WorkspaceLimitResponse {
 const LIST_API = 'zeldaEasy.bailian-dash-workspace.space.listWorkspaces4Agent';
 const LIMIT_API = 'zeldaEasy.bailian-dash-workspace.space.getWorkspaceLimitNumber';
 
+type WorkspaceSelection =
+  | { workspace: Workspace }
+  | { reason: 'missing' | 'ambiguous' | 'invalid' };
+
+/** Incomplete directory data cannot safely identify a default or explicit workspace. */
+export class WorkspaceListError extends Error {}
+
 export class WorkspaceService {
-  constructor(private readonly apiClient: ApiClient) {}
+  constructor(private readonly apiClient: Pick<ApiClient, 'callEnvelopeApi'>) {}
+
+  async findForUsage(
+    region: string,
+    workspaceId: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<WorkspaceSelection> {
+    const first = await this.fetchListBase({ pageNo: 1, signal });
+    const items = [...first.items];
+    for (let pageNo = 2; items.length < first.total; pageNo++) {
+      const next = await this.fetchListBase({ pageNo, signal });
+      if (!next.items.length || next.total !== first.total)
+        throw new WorkspaceListError('Workspace list changed while loading');
+      items.push(...next.items);
+    }
+    const matches = items.filter(
+      (item) => item.region === region && (workspaceId ? item.id === workspaceId : item.isDefault),
+    );
+    if (!matches.length) return { reason: 'missing' };
+    if (matches.length !== 1) return { reason: 'ambiguous' };
+    const workspace = matches[0];
+    if (
+      !workspace.id.trim() ||
+      !Number.isSafeInteger(workspace.tenantId) ||
+      workspace.tenantId <= 0
+    )
+      return { reason: 'invalid' };
+    return { workspace };
+  }
 
   async list(): Promise<WorkspaceListResult> {
     // The list endpoint does not expose the per-account quota; fan out to the
@@ -66,12 +101,21 @@ export class WorkspaceService {
     });
   }
 
-  private async fetchListBase(): Promise<{ items: Workspace[]; total: number }> {
+  private async fetchListBase(usagePage?: {
+    pageNo: number;
+    signal?: AbortSignal;
+  }): Promise<{ items: Workspace[]; total: number }> {
     const data = await this.apiClient.callEnvelopeApi<WorkspaceListResponse | null>({
       api: LIST_API,
-      data: { pageNo: 1, pageSize: 200 },
+      data: { pageNo: usagePage?.pageNo ?? 1, pageSize: 200 },
+      ...(usagePage?.signal ? { signal: usagePage.signal } : {}),
     });
     const rawItems = data?.data ?? data?.items ?? [];
+    if (
+      usagePage &&
+      (!Array.isArray(rawItems) || rawItems.some((item) => !item || typeof item !== 'object'))
+    )
+      throw new WorkspaceListError('Invalid workspace list.');
     const items = rawItems.map(normalizeWorkspaceItem);
     return {
       items,

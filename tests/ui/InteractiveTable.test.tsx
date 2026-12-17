@@ -322,9 +322,13 @@ describe('Commercial paging contracts through real UI components', () => {
     expect(staticFrames[0].split('\n').every((line) => visibleWidth(line) <= 12)).toBe(true);
   });
 
-  it.each([0, 1, 3])(
-    'reserves exactly one body and loading line with %s totals',
-    async (totals) => {
+  it.each([
+    { totals: 0, height: 8 },
+    { totals: 1, height: 8 },
+    { totals: 3, height: 9 },
+  ])(
+    'reserves body and loading space above both height limits with $totals totals',
+    async ({ totals, height }) => {
       const loadPage = vi.fn(async () => ({ rows: [['second']], renderLines: () => ['second'] }));
       const options = {
         title: 'ORDERS',
@@ -340,18 +344,18 @@ describe('Commercial paging contracts through real UI components', () => {
         },
         loadPage,
       };
-      resize(240, 5 + totals);
+      resize(240, height - 1);
       const interactive = vi.spyOn(inkRenderer, 'renderInteractive').mockResolvedValue(undefined);
       await renderPaginatedTable(options);
       expect(interactive).not.toHaveBeenCalled();
       expect(staticFrames).toHaveLength(1);
-      resize(240, 6 + totals);
+      resize(240, height);
       interactive.mockImplementation(async (element) => {
         const view = render(element);
         try {
           await vi.waitFor(() => expect(view.lastFrame()).toContain('first'));
           expect(exitMock).not.toHaveBeenCalled();
-          expect((view.lastFrame() ?? '').split('\n').length).toBeLessThan(6 + totals);
+          expect((view.lastFrame() ?? '').split('\n').length).toBeLessThan(height);
           capturedInputHandler?.('n', {});
           await vi.waitFor(() => expect(view.lastFrame()).toContain('second'));
           expect(exitMock).not.toHaveBeenCalled();
@@ -1240,6 +1244,60 @@ describe('<InteractiveTable /> natural height (no padding inflation)', () => {
     expect(trailingBlanks).toBeLessThan(8);
     expect(totalLines).toBeLessThan(20);
   });
+});
+
+it('keeps quit, page and navigation visible in a 60-column viewport', async () => {
+  Object.defineProperty(process.stdout, 'columns', { value: 60, configurable: true });
+  setTermRows(25);
+  const rows = makeRows(10);
+  const secondRows = Array.from({ length: 10 }, (_, index) => ({
+    id: `second-page-${index + 11}`,
+    val: `second-value-${index + 11}`,
+  }));
+  const loadPage = vi.fn(async (page: number) => (page === 2 ? secondRows : rows));
+  const view = render(
+    <InteractiveTable
+      columns={cols}
+      totalItems={30}
+      perPage={10}
+      initialRows={rows}
+      loadPage={loadPage}
+      title="Consumption Breakdown"
+      subtitle="Model · 2026-10-01 → 2026-10-31 · Daily"
+    />,
+  );
+  const assertCompleteFrame = (page: string) => {
+    const text = stripAnsi(view.lastFrame() ?? '');
+    const normalized = text.replace(/\s+/g, ' ');
+    for (const value of [
+      'Consumption Breakdown',
+      'Model',
+      '2026-10-01',
+      '2026-10-31',
+      'Daily',
+      'next',
+      'q/↵ quit',
+      page,
+    ])
+      expect(normalized).toContain(value);
+    for (const line of text.split('\n')) expect(visibleWidth(line)).toBeLessThanOrEqual(60);
+    return text;
+  };
+  try {
+    await vi.waitFor(() => expect(view.lastFrame() ?? '').toContain('Page 1/3'));
+    expect(assertCompleteFrame('Page 1/3')).toContain('row-01');
+    capturedInputHandler!('n', {});
+    await vi.waitFor(() => expect(view.lastFrame() ?? '').toContain('Page 2/3'));
+    const second = assertCompleteFrame('Page 2/3');
+    expect(second).toContain('prev');
+    expect(second).toContain('second-page-11');
+    expect(second).toContain('second-page-20');
+    expect(second).not.toContain('row-01');
+    expect(loadPage).toHaveBeenCalledTimes(1);
+    expect(loadPage).toHaveBeenCalledWith(2);
+  } finally {
+    view.unmount();
+  }
 });
 
 describe('<InteractiveTable /> long query context', () => {

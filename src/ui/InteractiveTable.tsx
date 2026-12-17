@@ -4,8 +4,9 @@ import { Table } from './Table.js';
 import type { Column } from './Table.js';
 import { Section } from './Section.js';
 import { AltScreenContext } from './render.js';
+import { isConHost } from './terminalCompat.js';
 import { theme, colors } from './theme.js';
-import { useTerminalSize } from './useTerminalSize.js';
+import { hasInteractiveTableHeight, useTerminalSize } from './useTerminalSize.js';
 import { truncateByDisplayWidth, visibleWidth, wrapText } from './textWrap.js';
 import { selectTableLayout, type TableData, type TableLineLayout } from './tableLayout.js';
 import { CliError } from '../utils/errors.js';
@@ -120,6 +121,7 @@ export function InteractiveTable({
   const { exit } = useApp();
   const { columns: termCols, rows: termRows } = useTerminalSize();
   const inAltScreen = useContext(AltScreenContext);
+  const useWindowsMainScreen = process.platform === 'win32' && !inAltScreen;
   const frameWidth = termCols;
   const innerWidth = Math.max(1, frameWidth - contentPadding);
   const startPage = initialPage ?? 1;
@@ -138,7 +140,13 @@ export function InteractiveTable({
   const detailBody = Array.isArray(pageDetail) ? pageDetail : pageDetail?.lines;
   const detailLines = fixedFooter
     ? detailBody
-    : detailBody?.flatMap((line) => wrapText(line, detailWidth));
+    : detailBody?.flatMap((line) =>
+        line
+          .split('\n')
+          .flatMap((part) =>
+            visibleWidth(part) <= detailWidth ? [part] : wrapText(part, detailWidth),
+          ),
+      );
   const rowPageLines = detailLines ?? renderPageLines?.(rows, innerWidth, displayed.page);
   const [loading, setLoading] = useState(!hasInitialRows);
   const [error, setError] = useState<string | null>(null);
@@ -152,7 +160,7 @@ export function InteractiveTable({
   const displayNote = pageNote ? pageNote(displayed.page) : note;
   const heading = title && subtitle ? `${title}  ${theme.symbols.dot}  ${subtitle}` : title;
   const headingLines =
-    fixedFooter && heading && visibleWidth(heading) >= innerWidth
+    (fixedFooter || !useWindowsMainScreen) && heading && visibleWidth(heading) >= innerWidth
       ? wrapText(heading, innerWidth)
       : undefined;
   const summaryTable = supplementalSummary
@@ -184,12 +192,15 @@ export function InteractiveTable({
     ]
       .filter(Boolean)
       .join('  ');
+  const extraHeadingRows = Math.max(0, (headingLines?.length ?? 1) - 1);
   const decorationRows =
-    (title ? 1 : 0) +
+    (title ? 1 + extraHeadingRows : 0) +
     (displayNote ? 1 : 0) +
     (summary && totalPages > 1 ? 1 : pending && rows.length > 0 && !error ? 1 : 0);
   const baseReserved =
-    (summary ? decorationRows + 2 : (displayNote ? 9 : 8) + (pending && rows.length > 0 ? 1 : 0)) +
+    (summary
+      ? decorationRows + 2
+      : (displayNote ? 9 : 8) + extraHeadingRows + (pending && rows.length > 0 ? 1 : 0)) +
     totals.length;
   const contextualLines = context.length
     ? [
@@ -238,6 +249,18 @@ export function InteractiveTable({
       : pageLabel;
   const fixedPage = (windowInfo: string) =>
     wrapText([pageInfo, windowInfo.trim()].filter(Boolean).join('  '), innerWidth);
+  // Keep detail and supplemental views stable while switching between row layouts.
+  const stackStandardFooter = Boolean(renderDetailLines || summaryTable || displayNote);
+  const standardFooter = (windowInfo: string, scroll: boolean) => {
+    const controls = navigation(scroll);
+    const combined = [pageInfo, windowInfo.trim(), controls].filter(Boolean).join('  ');
+    if (!stackStandardFooter && visibleWidth(combined) <= innerWidth) return [combined];
+    return [
+      ...wrapText(pageInfo, innerWidth),
+      ...(windowInfo ? [truncateByDisplayWidth(windowInfo.trim(), innerWidth)] : []),
+      ...wrapText(controls, innerWidth),
+    ];
+  };
   const reservedContext = scrollContext ? 0 : context.length;
   const reservedNotes = notes.length;
   const simpleFooterRows = summaryLines.length + wrapText(navigation(false), innerWidth).length;
@@ -252,7 +275,7 @@ export function InteractiveTable({
         wrapText(navigation(true), innerWidth).length +
         wrapText(`${windowLabel} ${contentCount}-${contentCount}/${contentCount}`, innerWidth)
           .length
-    : 1;
+    : standardFooter(`${windowLabel} ${contentCount}-${contentCount}/${contentCount}`, true).length;
   const supplementalRows =
     summaryHeight +
     detailHeader.length +
@@ -415,25 +438,10 @@ export function InteractiveTable({
   const visibleData = rows.slice(safeOffset, safeOffset + visibleRows);
   const visibleLines = pageLines?.slice(safeOffset, safeOffset + visibleRows);
 
-  // Status bar (used as Section footer)
-  const scrollHint = canScroll ? '↑/↓ scroll' : '';
-  const navHints = [
-    totalPages > 0 && displayed.page > 1 ? '← prev' : '',
-    displayed.page < totalPages ? 'next →' : '',
-    scrollHint,
-    'q/↵ quit',
-  ]
-    .filter(Boolean)
-    .join('  ');
-
   const sectionTitle = title ?? 'Models';
   const windowInfo = canScroll
     ? `  ${windowLabel} ${safeOffset + 1}-${safeOffset + (visibleLines?.length ?? visibleData.length)}/${contentCount}`
     : '';
-  const currentFooter = `${pageInfo}${windowInfo}  ${navHints}`;
-  // Hard-truncate to the terminal width: a physically wrapped status line
-  // desyncs Ink's logical-line-count frame erasure just like a wrapped row.
-  const sectionFooter = truncateByDisplayWidth(currentFooter, innerWidth);
   const completeFooter = fixedFooter
     ? [...fixedPage(windowInfo), ...wrapText(navigation(canScroll), innerWidth)]
     : summary
@@ -442,7 +450,7 @@ export function InteractiveTable({
           ...(canScroll ? wrapText(windowInfo.trim(), innerWidth) : []),
           ...wrapText(navigation(canScroll), innerWidth),
         ]
-      : [sectionFooter];
+      : standardFooter(windowInfo, canScroll);
 
   const statisticsOverflow =
     (totals.length > 0 || Boolean(summary)) &&
@@ -455,7 +463,8 @@ export function InteractiveTable({
     Boolean(onStaticFallback) &&
     (fixedFooter || summaryHeight > 0 || noteBelowTable) &&
     reserved >= termRows;
-  const needsStaticFallback = statisticsOverflow || supplementalOverflow;
+  const needsStaticFallback =
+    !hasInteractiveTableHeight(termRows) || statisticsOverflow || supplementalOverflow;
   useEffect(() => {
     if (!needsStaticFallback || signal?.aborted || staticFallbackRef.current) return;
     staticFallbackRef.current = true;
@@ -465,11 +474,12 @@ export function InteractiveTable({
 
   if (needsStaticFallback) return null;
 
-  const safeMinHeight = inAltScreen
-    ? Math.max(1, termRows - 1)
-    : process.platform === 'win32'
-      ? termRows
-      : undefined;
+  const safeMinHeight =
+    !fixedFooter && inAltScreen
+      ? Math.max(1, termRows - 1)
+      : (fixedFooter ? isConHost() : useWindowsMainScreen)
+        ? termRows
+        : undefined;
 
   const noteContent = noteLines.length > 0 && (
     <Box paddingLeft={contentPadding} flexDirection="column">

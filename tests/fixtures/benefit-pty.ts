@@ -1,8 +1,10 @@
 import { register } from 'node:module';
 import { Command } from 'commander';
+import type { UsagePaygOptions, UsagePaygResponse } from '../../src/types/usage-consumption.js';
 import type { SwitchInput, SwitchPlan, SwitchResult } from '../../src/types/benefit.js';
 
 const [mode, phase] = process.argv.slice(2);
+const usageFixturePageSize = 10;
 const mark = (name: string) => process.stdout.write(`\n[fixture:${name}]\n`);
 const observedAt = '2026-11-06T00:00:00Z';
 const result: SwitchResult = {
@@ -73,22 +75,41 @@ const client = {
       return { data: result, error: null };
     },
   },
-  getUsageSummary: async () => ({
-    period: { from: '2026-04-01', to: '2026-04-20' },
-    coding_plan: { subscribed: false },
-    token_plan: { subscribed: false },
-    pay_as_you_go: { models: [], total: { cost: 0, currency: 'USD' } },
-    free_tier: Array.from({ length: 18 }, (_, index) => ({
-      model_id: `legacy-${String(index + 1).padStart(2, '0')}`,
-      quota: {
-        remaining: 900 - index,
-        total: 1000,
-        unit: 'tokens',
-        used_pct: 10 + index / 10,
-        resetDate: null,
+  getUsagePayg: async ({ page, pageSize }: UsagePaygOptions): Promise<UsagePaygResponse> => {
+    if (page === undefined || pageSize !== usageFixturePageSize) {
+      throw new Error('The PAYG fixture requires an explicit page and page size.');
+    }
+    const totalCount = 18;
+    const first = (page - 1) * pageSize;
+    const period = { from: '2026-11-06T00:00:00Z', to: '2026-11-06T01:00:00Z', timezone: 'UTC' };
+    const meta = {
+      as_of: null,
+      data_status: 'complete' as const,
+      collection_status: 'complete' as const,
+      warnings: [],
+    };
+    return {
+      period,
+      filters: { models: [], sortField: 'callCount', sortOrder: 'desc' },
+      models: Array.from({ length: Math.min(pageSize, totalCount - first) }, (_, index) => ({
+        model_id: `payg-${String(first + index + 1).padStart(2, '0')}`,
+        usage: [{ metric: 'total_tokens', unit: 'tokens', value: 200 }],
+      })),
+      total: {
+        period,
+        scope: { type: 'workspace', id: 'workspace-fixture' },
+        usage: [{ metric: 'tokens', unit: 'tokens', value: 3600 }],
+        raw_usage: [],
+        meta,
       },
-    })),
-  }),
+      totalCount,
+      page,
+      pageSize,
+      maxResults: pageSize,
+      hasMore: first + pageSize < totalCount,
+      meta,
+    };
+  },
 };
 
 function intercept(suffix: string, names: string[]) {
@@ -143,15 +164,15 @@ register(`data:text/javascript,${encodeURIComponent(loader)}`, {
   data: stubs,
 });
 const { registerBenefitCommands } = await import('../../src/commands/benefit/index.js');
-const { usageFreeTierAction } = await import('../../src/commands/usage/free-tier.js');
+const { usagePaygAction } = await import('../../src/commands/usage/payg.js');
 const { HandledError } = await import('../../src/utils/errors.js');
 const getClient = async () => client as unknown as import('../../src/api/client.js').ApiClient;
 
 function program() {
   const root = new Command().name('qwencloud').option('--format <format>').exitOverride();
   registerBenefitCommands(root, getClient);
-  const legacy = root.command('usage').command('free-tier');
-  legacy.action(usageFreeTierAction(legacy, getClient));
+  const payg = root.command('usage').command('payg').option('--page-size <n>');
+  payg.action(usagePaygAction(payg, getClient));
   root.command('fixture-next').action(() => {
     mark('next-command-ran');
   });
@@ -164,7 +185,7 @@ if (mode === 'repl') {
 } else {
   const argv =
     mode === 'usage'
-      ? ['usage', 'free-tier', '--format', 'table']
+      ? ['usage', 'payg', '--page-size', String(usageFixturePageSize), '--format', 'table']
       : [
           'benefit',
           'free-tier',

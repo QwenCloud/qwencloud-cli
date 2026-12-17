@@ -2,6 +2,20 @@ import { CliError, configError, networkError } from '../../utils/errors.js';
 import { site } from '../../site.js';
 import type { Diagnostic } from '../../types/benefit.js';
 
+/** Return one result per setting while retaining unassociated results. */
+export function uniqueSettingResults<
+  T extends { modelCode: string | null; templateCode: string | null },
+>(items: readonly T[], scope: 'model' | 'models' | 'all'): readonly T[] {
+  if (scope !== 'models') return items;
+  const seen = new Set<string>();
+  return items.filter(({ modelCode, templateCode }) => {
+    if (modelCode === null || templateCode === null) return true;
+    if (seen.has(templateCode)) return false;
+    seen.add(templateCode);
+    return true;
+  });
+}
+
 export function object(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)

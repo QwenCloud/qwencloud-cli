@@ -8,6 +8,7 @@ import {
 } from '../../src/view-models/benefit/index.js';
 import { formatBenefitAmount, formatRemainingRate } from '../../src/view-models/benefit/format.js';
 import { renderBenefitText } from '../../src/output/text/benefit.js';
+import { benefitDetailLines } from '../../src/ui/benefitLayout.js';
 import { OBSERVED_AT } from '../helpers/benefit-fixtures.js';
 import {
   couponResult,
@@ -301,6 +302,7 @@ describe('benefit view models and plain text', () => {
             switchReason: 'unsupported',
           },
         ],
+        summary: { models: 3, modelCount: 3, settingCount: 3, on: 1, off: 1, unknown: 1 },
       }),
     );
     const text = renderBenefitText(vm);
@@ -311,7 +313,33 @@ describe('benefit view models and plain text', () => {
     expect(text).toMatch(/unknown/i);
     expect(vm.columns.map((column) => column.header)).toContain('supportSafe');
     expect(text).toMatch(/false/i);
-    expect(buildStatusViewModel(statusResult()).title).not.toContain('0 unknown');
+    expect(buildStatusViewModel(statusResult()).title).toBe(
+      'Free Quota Only Status (1 model, 1 setting, 0 on / 1 off)',
+    );
+  });
+
+  it('shows a distinct model count, the settings count, and the selected association warning', () => {
+    const current = statusResult();
+    const warning =
+      'Some settings for qwen-plus could not be associated with the model. Results may be incomplete.';
+    const vm = buildStatusViewModel(
+      statusResult({
+        items: [current.items[0]!, { ...current.items[0]!, templateCode: 'second-setting' }],
+        filters: { model: 'qwen-plus' },
+        summary: { models: 2, modelCount: 1, settingCount: 2, on: 0, off: 2, unknown: 0 },
+        diagnostics: [
+          {
+            code: 'MODEL_ASSOCIATION_UNCONFIRMED',
+            modelCode: 'qwen-plus',
+            count: 1,
+            message: warning,
+          },
+        ],
+      }),
+    );
+
+    expect.soft(vm.title).toBe('Free Quota Only Status (1 model, 2 settings, 0 on / 2 off)');
+    expect(renderBenefitText(vm)).toContain(warning);
   });
 
   it('renders coupon UTC dates, original currency, zero balance, and all order limits', () => {
@@ -503,8 +531,62 @@ describe('benefit view models and plain text', () => {
     const data = switchResult();
     const vm = buildSwitchViewModel(data);
     expect(vm.rows[0]?.result).toBe('success');
+    expect(vm.columns.map(({ header }) => header)).not.toContain('Settings');
     expect(renderBenefitText(vm)).not.toContain('observed_target');
     expect(data.items[0]?.result).toBe('observed_target');
+  });
+
+  it.each([
+    {
+      from: 'on',
+      to: 'off',
+      label: 'mixed',
+      settings: 'off → on (success), on → off (not changed)',
+    },
+    {
+      from: null,
+      to: null,
+      label: 'unknown',
+      settings: 'off → on (success), unknown → unknown (state unknown)',
+    },
+  ] as const)(
+    'renders distinct setting states as $label in the result row',
+    ({ from, to, label, settings }) => {
+      const data = switchResult();
+      data.items.push({
+        ...data.items[0]!,
+        templateCode: 'other-setting',
+        from,
+        to,
+        result: 'accepted',
+      });
+
+      const view = buildSwitchViewModel(data);
+
+      expect.soft(view.rows).toMatchObject([{ model: 'qwen-plus', from: label, to: label }]);
+      expect(view.columns.map(({ header }) => header)).toContain('Settings');
+      expect(view.rows).toMatchObject([{ settings, result: 'partially applied' }]);
+      expect(benefitDetailLines(view, 76)?.join('\n')).toContain(settings);
+    },
+  );
+
+  it.each([
+    { first: 'accepted', second: 'accepted', to: 'off', label: 'not changed' },
+    { first: 'accepted', second: 'accepted', to: null, label: 'state unknown' },
+    { first: 'accepted', second: 'unverified', to: 'off', label: 'request unknown' },
+    { first: 'unchanged', second: 'accepted', to: null, label: 'state unknown' },
+    { first: 'unchanged', second: 'unverified', to: 'off', label: 'request unknown' },
+  ] as const)('shows $label for grouped $first and $second settings ($to)', (scenario) => {
+    const data = switchResult();
+    const first = data.items[0]!;
+    data.items = [
+      scenario.first === 'unchanged'
+        ? { ...first, from: 'on', to: 'on', result: 'unchanged', submitted: false }
+        : { ...first, to: 'off', result: 'accepted' },
+      { ...first, templateCode: 'other-setting', to: scenario.to, result: scenario.second },
+    ];
+
+    expect(buildSwitchViewModel(data).rows).toMatchObject([{ result: scenario.label }]);
   });
 
   it.each(['unsupported', 'no_valid_quota'] as const)(

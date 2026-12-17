@@ -1,3 +1,13 @@
+import type {
+  UsageConsumptionLogsOptions,
+  UsageConsumptionLogsResponse,
+  UsageConsumptionSummaryOptions,
+  UsageConsumptionSummaryResponse,
+  UsagePaygOptions,
+  UsagePaygResponse,
+  UsageConsumptionBreakdownOptions,
+  UsageConsumptionBreakdownResponse,
+} from '../types/usage-consumption.js';
 /** Flat-surface CLI-facing client that stitches services into the command contract. */
 import type { ModelsListResponse, ModelDetail, Model } from '../types/model.js';
 import type {
@@ -90,6 +100,16 @@ export interface CliFacade {
   fetchQuotasForModels(models: Model[]): Promise<Model[]>;
 
   // Usage
+  getUsagePayg(options: UsagePaygOptions): Promise<UsagePaygResponse>;
+  getUsageConsumptionBreakdown(
+    options: UsageConsumptionBreakdownOptions,
+  ): Promise<UsageConsumptionBreakdownResponse>;
+  getUsageConsumptionSummary(
+    options: UsageConsumptionSummaryOptions,
+  ): Promise<UsageConsumptionSummaryResponse>;
+  getUsageConsumptionLogs(
+    options: UsageConsumptionLogsOptions,
+  ): Promise<UsageConsumptionLogsResponse>;
   getUsageSummary(options?: UsageSummaryOptions): Promise<UsageSummaryResponse>;
   getUsageBreakdown(options: UsageBreakdownOptions): Promise<UsageBreakdownResponse>;
   getUsageLogs(options: UsageLogsOptions): Promise<UsageLogsResponse>;
@@ -225,6 +245,10 @@ export async function createClient(_options?: { endpoint?: string }): Promise<Cl
     getModels: (ids) => modelsService.getModels(ids),
 
     // Usage
+    getUsagePayg: (opts) => usageService.getUsagePayg(opts),
+    getUsageConsumptionBreakdown: (opts) => usageService.getUsageConsumptionBreakdown(opts),
+    getUsageConsumptionSummary: (opts) => usageService.getUsageConsumptionSummary(opts),
+    getUsageConsumptionLogs: (opts) => usageService.getUsageConsumptionLogs(opts),
     getUsageSummary: (opts) => usageService.getUsageSummary(opts),
     getUsageBreakdown: (opts) => usageService.getUsageBreakdown(opts),
     getUsageLogs: (opts) => usageService.getUsageLogs(opts),

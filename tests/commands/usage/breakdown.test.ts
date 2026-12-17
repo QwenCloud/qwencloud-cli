@@ -1,12 +1,10 @@
+import { usageOutputLines } from '../../../src/ui/UsageTable.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { runCommand } from '../../helpers/run-command.js';
-import { makeMockApiClient, makeModel } from '../../helpers/api-client.js';
+import { withTerminalTty } from '../../helpers/terminal-tty.js';
+import { makeMockApiClient } from '../../helpers/api-client.js';
 import type { ApiClient } from '../../../src/api/client.js';
-import {
-  renderInkForTest,
-  clearRenderedFrames,
-  lastRenderedFrame,
-} from '../../helpers/ink-render-mock.js';
+import { renderInkForTest, clearRenderedFrames } from '../../helpers/ink-render-mock.js';
 
 // ── Module mocks (hoisted) ───────────────────────────────────────────
 // vi.mock is hoisted to the top of the file. Use a holder pattern so each test
@@ -26,10 +24,11 @@ vi.mock('../../../src/auth/credentials.js', () => ({
 // Stop the spinner from tampering with stdout in non-TTY test runs.
 vi.mock('../../../src/ui/spinner.js', () => ({
   withSpinner: async (_label: string, fn: () => Promise<unknown>) => fn(),
+  clearSpinnerLine: () => {},
 }));
 vi.mock('../../../src/ui/render.js', () => ({
   renderWithInk: renderWithInkSpy,
-  renderInteractive: vi.fn(),
+  renderInteractive: renderWithInkSpy,
   renderWithInkSync: renderWithInkSpy,
 }));
 
@@ -37,8 +36,6 @@ vi.mock('../../../src/ui/render.js', () => ({
 // hoisted so this is safe; the explicit await import keeps the dependency
 // order obvious to a reader).
 const { usageBreakdownAction } = await import('../../../src/commands/usage/breakdown.js');
-
-const getClient = async () => holder.client as any;
 
 beforeEach(() => {
   holder.client = makeMockApiClient();
@@ -59,432 +56,254 @@ function buildBreakdown(program: import('commander').Command) {
     .option('--days <n>')
     .option('--period <preset>')
     .option('--format <fmt>');
-  breakdown.action(usageBreakdownAction(breakdown, getClient));
+  breakdown.action(usageBreakdownAction(breakdown));
 }
 
-describe('usage breakdown command (one-shot)', () => {
-  describe('JSON mode', () => {
-    it('typo model → MODEL_NOT_FOUND on stderr with did-you-mean, exit 1', async () => {
-      holder.client = makeMockApiClient({
-        listModels: async () => ({
-          models: [makeModel({ id: 'qwen3-max' })],
-          total: 1,
-        }),
-      });
+function sample(
+  count = 2,
+): import('../../../src/types/usage-consumption.js').UsageConsumptionBreakdownResponse {
+  const period = {
+    from: '2026-11-23T12:00:00.123+08:00',
+    to: '2026-11-23T12:20:00.123+08:00',
+    timezone: 'Asia/Shanghai',
+  };
+  const meta = {
+    as_of: null,
+    data_status: 'complete' as const,
+    collection_status: 'complete' as const,
+    warnings: [],
+  };
+  const scope = { type: 'workspace' as const, id: 'ws-default' };
+  const usage = [{ metric: 'tokens', unit: 'tokens', value: '9007199254740993' }];
+  return {
+    period,
+    scope,
+    model_id: 'qwen-plus',
+    granularity: 'minute',
+    stepSeconds: 60,
+    rows: Array.from({ length: count }, () => ({
+      period: { from: period.from, to: '2026-11-23T12:01:00.123+08:00' },
+      displayTime: '2026-11-23T12:00:00.123+08:00',
+      usage,
+      raw_usage: usage,
+    })),
+    total: { period, scope, usage, raw_usage: usage, meta },
+    meta,
+  };
+}
 
-      const r = await runCommand(buildBreakdown, [
-        'usage',
-        'breakdown',
-        '--model',
-        'qwen3-ma',
-        '--format',
-        'json',
-      ]);
-
-      expect(r.exitCode).toBe(1);
-      // Errors must go to stderr so Agent pipelines (`cmd | jq`) don't see
-      // them mixed into the data stream.
-      expect(r.stdout).toBe('');
-      const payload = JSON.parse(r.stderr);
-      expect(payload.error.code).toBe('MODEL_NOT_FOUND');
-      expect(payload.error.message).toContain("Did you mean 'qwen3-max'");
-      expect(payload.error.exit_code).toBe(1);
-    });
-
-    it('valid model → breakdown payload on stdout, exit 0', async () => {
-      holder.client = makeMockApiClient({
-        listModels: async () => ({
-          models: [makeModel({ id: 'qwen3.6-plus' })],
-          total: 1,
-        }),
-        getUsageBreakdown: async () => ({
-          model_id: 'qwen3.6-plus',
-          period: { from: '2026-04-01', to: '2026-04-20' },
-          granularity: 'day',
-          rows: [{ period: '2026-04-18', tokens_in: 5_800_000, cost: 2.93, currency: 'USD' }],
-          total: { tokens_in: 5_800_000, cost: 2.93, currency: 'USD' },
-        }),
-      });
-
-      const r = await runCommand(buildBreakdown, [
-        'usage',
-        'breakdown',
-        '--model',
-        'qwen3.6-plus',
-        '--format',
-        'json',
-      ]);
-
-      expect(r.exitCode).toBeUndefined();
-      expect(r.stderr).toBe('');
-      const payload = JSON.parse(r.stdout);
-      expect(payload.model_id).toBe('qwen3.6-plus');
-      expect(payload.total.tokens_in).toBe(5_800_000);
-      expect(payload.rows).toHaveLength(1);
-    });
-
-    it('valid model with no usage → empty rows, exit 0 (Agent contract preserved)', async () => {
-      holder.client = makeMockApiClient({
-        listModels: async () => ({ models: [makeModel({ id: 'qwen3-max' })], total: 1 }),
-      });
-
-      const r = await runCommand(buildBreakdown, [
-        'usage',
-        'breakdown',
-        '--model',
-        'qwen3-max',
-        '--format',
-        'json',
-      ]);
-
-      expect(r.exitCode).toBeUndefined();
-      const payload = JSON.parse(r.stdout);
-      expect(payload.rows).toEqual([]);
-    });
+describe('usage breakdown consumption', () => {
+  it('returns one JSON document with actual intervals and separate labels', async () => {
+    const response = sample();
+    holder.client = makeMockApiClient({ getUsageConsumptionBreakdown: async () => response });
+    const r = await runCommand(buildBreakdown, [
+      'usage',
+      'breakdown',
+      '--model',
+      'qwen-plus',
+      '--period',
+      '6h',
+      '--granularity',
+      'minute',
+      '--format',
+      'json',
+    ]);
+    const data = JSON.parse(r.stdout);
+    expect(r.exitCode).toBeUndefined();
+    expect(r.stderr).toBe('');
+    expect(data.granularity).toBe('minute');
+    expect(data.stepSeconds).toBe(60);
+    expect(data.period).toEqual(response.period);
+    expect(data.rows).toEqual(response.rows);
+    expect(r.stdout).not.toMatch(/cost|currency/);
   });
-
-  describe('text mode', () => {
-    it('typo model → "Error: ..." on stderr with did-you-mean, exit 1', async () => {
-      holder.client = makeMockApiClient({
-        listModels: async () => ({
-          models: [makeModel({ id: 'qwen3-max' })],
-          total: 1,
-        }),
-      });
-
-      const r = await runCommand(buildBreakdown, [
-        'usage',
-        'breakdown',
-        '--model',
-        'qwen3-ma',
-        '--format',
-        'text',
-      ]);
-
-      expect(r.exitCode).toBe(1);
-      expect(r.stdout).toBe('');
-      expect(r.stderr).toMatch(/Error: Model 'qwen3-ma' not found\. Did you mean 'qwen3-max'\?/);
-    });
-
-    it('valid model with no usage → renders empty hint and Total row', async () => {
-      holder.client = makeMockApiClient({
-        listModels: async () => ({ models: [makeModel({ id: 'qwen3-max' })], total: 1 }),
-      });
-
-      const r = await runCommand(buildBreakdown, [
-        'usage',
-        'breakdown',
-        '--model',
-        'qwen3-max',
-        '--format',
-        'text',
-      ]);
-
-      expect(r.exitCode).toBeUndefined();
-      expect(r.stderr).toBe('');
-      expect(r.stdout).toContain('No usage in this period');
-      expect(r.stdout).toContain('Total');
-    });
-
-    it('valid model with usage → renders rows and Total', async () => {
-      holder.client = makeMockApiClient({
-        listModels: async () => ({ models: [makeModel({ id: 'qwen3.6-plus' })], total: 1 }),
-        getUsageBreakdown: async () => ({
-          model_id: 'qwen3.6-plus',
-          period: { from: '2026-04-01', to: '2026-04-20' },
-          granularity: 'day',
-          rows: [{ period: '2026-04-18', tokens_in: 5_800_000, cost: 2.93, currency: 'USD' }],
-          total: { tokens_in: 5_800_000, cost: 2.93, currency: 'USD' },
-        }),
-      });
-
-      const r = await runCommand(buildBreakdown, [
-        'usage',
-        'breakdown',
-        '--model',
-        'qwen3.6-plus',
-        '--format',
-        'text',
-      ]);
-
-      expect(r.exitCode).toBeUndefined();
-      expect(r.stdout).toContain('5.8M');
-      expect(r.stdout).toContain('Total');
-    });
+  it('unknown exact model is queried without a directory lookup and can return empty', async () => {
+    const directory = vi.spyOn(holder.client, 'listModels');
+    const query = vi.spyOn(holder.client, 'getUsageConsumptionBreakdown');
+    const r = await runCommand(buildBreakdown, [
+      'usage',
+      'breakdown',
+      '--model',
+      'unknown-model',
+      '--format',
+      'json',
+    ]);
+    expect(r.exitCode).toBeUndefined();
+    expect(JSON.parse(r.stdout).rows).toEqual([]);
+    expect(directory).not.toHaveBeenCalled();
+    expect(query.mock.calls[0][0].model).toBe('unknown-model');
   });
-
-  describe('argument validation', () => {
-    it('missing --model → error to stderr (JSON format), exit 4', async () => {
-      const r = await runCommand(buildBreakdown, ['usage', 'breakdown', '--format', 'json']);
-      expect(r.exitCode).toBe(4);
-      expect(r.stdout).toBe('');
-      expect(r.stderr).toContain('Missing required option: --model');
-    });
-
-    it('invalid --granularity → error to stderr (JSON format), exit 4', async () => {
-      holder.client = makeMockApiClient({
-        listModels: async () => ({ models: [makeModel({ id: 'qwen3.6-plus' })], total: 1 }),
-      });
+  it.each([
+    ['1h', 'minute'],
+    ['6h', 'hour'],
+    ['week', 'day'],
+  ])('default %s granularity is %s', async (period, granularity) => {
+    const query = vi.spyOn(holder.client, 'getUsageConsumptionBreakdown');
+    await runCommand(buildBreakdown, [
+      'usage',
+      'breakdown',
+      '--model',
+      'qwen-plus',
+      '--period',
+      period,
+      '--format',
+      'json',
+    ]);
+    expect(query.mock.calls[0][0].granularity).toBe(granularity);
+  });
+  it.each(['month', 'quarter', 'day'])(
+    'rejects %s for 1h before business requests',
+    async (granularity) => {
+      const query = vi.spyOn(holder.client, 'getUsageConsumptionBreakdown');
       const r = await runCommand(buildBreakdown, [
         'usage',
         'breakdown',
         '--model',
-        'qwen3.6-plus',
+        'qwen-plus',
+        '--period',
+        '1h',
         '--granularity',
-        'bogus',
+        granularity,
         '--format',
         'json',
       ]);
       expect(r.exitCode).toBe(4);
-      expect(r.stdout).toBe('');
-      expect(r.stderr).toMatch(/Invalid granularity 'bogus'/);
-    });
+      expect(query).not.toHaveBeenCalled();
+    },
+  );
+  it('requires a model before querying', async () => {
+    const query = vi.spyOn(holder.client, 'getUsageConsumptionBreakdown');
+    const r = await runCommand(buildBreakdown, ['usage', 'breakdown', '--format', 'json']);
+    expect(r.exitCode).toBe(4);
+    expect(query).not.toHaveBeenCalled();
   });
-
-  describe('billing-unit propagation (real-world bug regression)', () => {
-    it('image model + zero rows → headers reflect Images, not Tokens', async () => {
-      holder.client = makeMockApiClient({
-        listModels: async () => ({
-          models: [
-            makeModel({
-              id: 'qwen-image-2.0-pro',
-              modality: { input: ['text'], output: ['image'] },
-              free_tier: {
-                mode: 'standard',
-                quota: { remaining: 0, total: 100, unit: 'images', used_pct: 0 },
-              },
-            }),
-          ],
-          total: 1,
-        }),
-      });
-
-      const r = await runCommand(buildBreakdown, [
-        'usage',
-        'breakdown',
-        '--model',
-        'qwen-image-2.0-pro',
-        '--format',
-        'text',
-      ]);
-
-      expect(r.exitCode).toBeUndefined();
-      expect(r.stdout).toContain('Images');
-      expect(r.stdout).not.toContain('Tokens');
+  it('text shows only the actual ranges, with compact dates and precise times', async () => {
+    const data = sample();
+    data.rows[1]!.period = { from: '2026-11-23T04:01:00Z', to: '2026-11-23T04:02:00Z' };
+    data.rows.push({
+      ...data.rows[0]!,
+      period: { from: '2026-11-23T15:59:12Z', to: '2026-11-23T16:00:12.0000Z' },
     });
+    holder.client = makeMockApiClient({ getUsageConsumptionBreakdown: async () => data });
+    const r = await runCommand(buildBreakdown, [
+      'usage',
+      'breakdown',
+      '--model',
+      'qwen-plus',
+      '--format',
+      'text',
+    ]);
+    expect(r.stdout).toContain('9007199254740993');
+    expect(r.stdout).toContain('Granularity: minute');
+    expect(r.stdout).toContain('2026-11-23 12:00:00.123 → 12:01:00.123');
+    expect(r.stdout).toContain('2026-11-23 12:01 → 12:02');
+    expect(r.stdout).toContain('2026-11-23 23:59:12 → 2026-11-24 00:00:12.0000');
+    expect(r.stdout).not.toContain('Time label:');
+    expect(r.stdout).toContain('Total');
+    expect(r.stdout).not.toContain('\u001b');
   });
-
-  // ── extended: granularity & date helpers ──────────────────────────
-  describe('granularity', () => {
-    it('--granularity month → forwarded to API client', async () => {
-      let capturedGran = '';
-      holder.client = makeMockApiClient({
-        listModels: async () => ({ models: [makeModel({ id: 'qwen3-max' })], total: 1 }),
-        getUsageBreakdown: async (opts) => {
-          capturedGran = opts.granularity ?? '';
-          return {
-            model_id: 'qwen3-max',
-            period: { from: '2026-01-01', to: '2026-04-20' },
-            granularity: 'month',
-            rows: [
-              { period: '2026-01', tokens_in: 100, cost: 0.01, currency: 'USD' },
-              { period: '2026-02', tokens_in: 200, cost: 0.02, currency: 'USD' },
-            ],
-            total: { tokens_in: 300, cost: 0.03, currency: 'USD' },
-          };
-        },
-      });
-      const r = await runCommand(buildBreakdown, [
+  it('table pages the complete series and retains full Total', async () => {
+    holder.client = makeMockApiClient({ getUsageConsumptionBreakdown: async () => sample(21) });
+    await withTerminalTty(true, true, () =>
+      runCommand(buildBreakdown, [
         'usage',
         'breakdown',
         '--model',
-        'qwen3-max',
-        '--granularity',
-        'month',
-        '--format',
-        'json',
-      ]);
-      expect(r.exitCode).toBeUndefined();
-      expect(capturedGran).toBe('month');
-    });
-
-    it('--granularity quarter accepted', async () => {
-      holder.client = makeMockApiClient({
-        listModels: async () => ({ models: [makeModel({ id: 'qwen3-max' })], total: 1 }),
-      });
-      const r = await runCommand(buildBreakdown, [
-        'usage',
-        'breakdown',
-        '--model',
-        'qwen3-max',
-        '--granularity',
-        'quarter',
-        '--format',
-        'json',
-      ]);
-      expect(r.exitCode).toBeUndefined();
-    });
-  });
-
-  describe('--days option', () => {
-    it('--days 30 → resolves date range without error', async () => {
-      holder.client = makeMockApiClient({
-        listModels: async () => ({ models: [makeModel({ id: 'qwen3-max' })], total: 1 }),
-      });
-      const r = await runCommand(buildBreakdown, [
-        'usage',
-        'breakdown',
-        '--model',
-        'qwen3-max',
-        '--days',
-        '30',
-        '--format',
-        'json',
-      ]);
-      expect(r.exitCode).toBeUndefined();
-      expect(r.stderr).toBe('');
-    });
-  });
-
-  describe('API failure path', () => {
-    it('getUsageBreakdown throws → exit 1, error on stderr', async () => {
-      holder.client = makeMockApiClient({
-        listModels: async () => ({ models: [makeModel({ id: 'qwen3-max' })], total: 1 }),
-        getUsageBreakdown: async () => {
-          throw new Error('breakdown-fail');
-        },
-      });
-      const r = await runCommand(buildBreakdown, [
-        'usage',
-        'breakdown',
-        '--model',
-        'qwen3-max',
-        '--format',
-        'json',
-      ]);
-      expect(r.exitCode).toBe(1);
-      expect(r.stderr).toContain('breakdown-fail');
-    });
-  });
-
-  // ── Ink rendering branches (table/TTY mode) ──────────────────────
-  // Replaces renderWithInk with a real ink-testing-library render so the
-  // local BreakdownInk / BreakdownTable components in breakdown.tsx get
-  // executed (driving up coverage of their JSX/branches).
-  describe('Ink rendering (table mode)', () => {
-    it('renders BreakdownInk + BreakdownTable for non-empty rows', async () => {
-      holder.client = makeMockApiClient({
-        listModels: async () => ({ models: [makeModel({ id: 'qwen3.6-plus' })], total: 1 }),
-        getUsageBreakdown: async () => ({
-          model_id: 'qwen3.6-plus',
-          period: { from: '2026-04-01', to: '2026-04-20' },
-          granularity: 'day',
-          rows: [
-            { period: '2026-04-18', tokens_in: 5_800_000, cost: 2.93, currency: 'USD' },
-            { period: '2026-04-19', tokens_in: 1_200_000, cost: 0.61, currency: 'USD' },
-          ],
-          total: { tokens_in: 7_000_000, cost: 3.54, currency: 'USD' },
-        }),
-      });
-      const r = await runCommand(buildBreakdown, [
-        'usage',
-        'breakdown',
-        '--model',
-        'qwen3.6-plus',
+        'qwen-plus',
         '--format',
         'table',
-      ]);
-      expect(r.exitCode).toBeUndefined();
-      expect(renderWithInkSpy).toHaveBeenCalledTimes(1);
-      const el = renderWithInkSpy.mock.calls[0][0];
-      // The element has props.vm with rows and total
-      expect(el.props.vm.modelId).toBe('qwen3.6-plus');
-      expect(el.props.vm.items).toHaveLength(2);
-      expect(el.props.vm.total).toBeTruthy();
+      ]),
+    );
+    const props = renderWithInkSpy.mock.calls[0][0].props;
+    expect(props.compact).toBe(true);
+    expect(props.perPage).toBe(10);
+    expect(props.totalItems).toBe(21);
+    const pageContent = usageOutputLines(props, props.initial, 1, 180).join('\n');
+    expect(pageContent).toContain('2026-11-23 12:00:00.123 → 12:01:00.123');
+    expect(pageContent).not.toContain('Time label:');
+    expect(pageContent).toContain('Total');
+    expect(pageContent).toContain('9007199254740993');
+    expect((await props.loadPage(3)).rows).toHaveLength(1);
+  });
+  it('partial precision data is retained with exit 1', async () => {
+    const data = sample();
+    data.meta = { ...data.meta, data_status: 'partial', warnings: ['Precision lost.'] };
+    holder.client = makeMockApiClient({ getUsageConsumptionBreakdown: async () => data });
+    const r = await runCommand(buildBreakdown, [
+      'usage',
+      'breakdown',
+      '--model',
+      'qwen-plus',
+      '--format',
+      'json',
+    ]);
+    expect(r.exitCode).toBe(1);
+    expect(JSON.parse(r.stdout).rows).toHaveLength(2);
+    const text = await runCommand(buildBreakdown, [
+      'usage',
+      'breakdown',
+      '--model',
+      'qwen-plus',
+      '--format',
+      'text',
+    ]);
+    expect(text.exitCode).toBe(1);
+    expect(text.stdout).toContain('Usage data may be incomplete.');
+    expect(text.stderr).toContain('Warning: Precision lost.');
+  });
+  it('cancellation does not print a successful empty result', async () => {
+    holder.client = makeMockApiClient({
+      getUsageConsumptionBreakdown: async () => {
+        throw new DOMException('Canceled', 'AbortError');
+      },
     });
-
-    it('renders BreakdownInk with empty rows (emptyHint branch)', async () => {
-      holder.client = makeMockApiClient({
-        listModels: async () => ({ models: [makeModel({ id: 'qwen3-max' })], total: 1 }),
-        // default empty getUsageBreakdown returns no rows
-      });
-      const r = await runCommand(buildBreakdown, [
-        'usage',
-        'breakdown',
-        '--model',
-        'qwen3-max',
-        '--format',
-        'table',
-      ]);
-      expect(r.exitCode).toBeUndefined();
-      expect(renderWithInkSpy).toHaveBeenCalledTimes(1);
-      const el = renderWithInkSpy.mock.calls[0][0];
-      // emptyHint should be present when there are no rows
-      expect(el.props.vm.emptyHint).toBeTruthy();
-      // Verify rendered output shows empty-state hint text
-      const frame = lastRenderedFrame();
-      expect(frame).toBeDefined();
-      expect(frame).toMatch(/No usage|no usage/i);
+    const r = await runCommand(buildBreakdown, [
+      'usage',
+      'breakdown',
+      '--model',
+      'qwen-plus',
+      '--format',
+      'json',
+    ]);
+    expect(r.exitCode).toBe(130);
+    expect(r.stdout).toBe('');
+  });
+  it('API or download failure does not become a successful empty result', async () => {
+    holder.client = makeMockApiClient({
+      getUsageConsumptionBreakdown: async () => {
+        throw new Error('download failed');
+      },
     });
-
-    it('renders BreakdownInk with month granularity (no isCurrent markings for non-current months)', async () => {
-      holder.client = makeMockApiClient({
-        listModels: async () => ({ models: [makeModel({ id: 'qwen3-max' })], total: 1 }),
-        getUsageBreakdown: async () => ({
-          model_id: 'qwen3-max',
-          period: { from: '2026-01-01', to: '2026-04-20' },
-          granularity: 'month',
-          rows: [
-            { period: '2026-01', tokens_in: 100, cost: 0.01, currency: 'USD' },
-            { period: '2026-02', tokens_in: 200, cost: 0.02, currency: 'USD' },
-            { period: '2026-03', tokens_in: 300, cost: 0.03, currency: 'USD' },
-          ],
-          total: { tokens_in: 600, cost: 0.06, currency: 'USD' },
-        }),
-      });
-      const r = await runCommand(buildBreakdown, [
-        'usage',
-        'breakdown',
-        '--model',
-        'qwen3-max',
-        '--granularity',
-        'month',
-        '--format',
-        'table',
-      ]);
-      expect(r.exitCode).toBeUndefined();
-      expect(renderWithInkSpy).toHaveBeenCalledTimes(1);
-      const el = renderWithInkSpy.mock.calls[0][0];
-      expect(el.props.vm.items.length).toBe(3);
-    });
-
-    it('renders BreakdownInk that includes current day row (period column gets "← current")', async () => {
-      // Today's date in YYYY-MM-DD (UTC-ish — view-model marks isCurrent
-      // based on string equality with todayUTC)
-      const todayIso = new Date().toISOString().slice(0, 10);
-      holder.client = makeMockApiClient({
-        listModels: async () => ({ models: [makeModel({ id: 'qwen3-max' })], total: 1 }),
-        getUsageBreakdown: async () => ({
-          model_id: 'qwen3-max',
-          period: { from: '2026-01-01', to: todayIso },
-          granularity: 'day',
-          rows: [{ period: todayIso, tokens_in: 1000, cost: 0.1, currency: 'USD' }],
-          total: { tokens_in: 1000, cost: 0.1, currency: 'USD' },
-        }),
-      });
-      const r = await runCommand(buildBreakdown, [
-        'usage',
-        'breakdown',
-        '--model',
-        'qwen3-max',
-        '--format',
-        'table',
-      ]);
-      expect(r.exitCode).toBeUndefined();
-      expect(renderWithInkSpy).toHaveBeenCalledTimes(1);
-      // Don't strictly assert isCurrent flag (depends on TZ); just ensure no crash
-      const el = renderWithInkSpy.mock.calls[0][0];
-      expect(el.props.vm.items[0].period).toBe(todayIso);
-    });
+    const r = await runCommand(buildBreakdown, [
+      'usage',
+      'breakdown',
+      '--model',
+      'qwen-plus',
+      '--format',
+      'json',
+    ]);
+    expect(r.exitCode).toBe(1);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain('download failed');
+  });
+  it('text retains all collected records beyond the interactive page size', async () => {
+    const data = sample(21);
+    data.rows[20]!.usage = [
+      { metric: 'last_record', unit: 'tokens', value: '12345678901234567890' },
+    ];
+    holder.client = makeMockApiClient({ getUsageConsumptionBreakdown: async () => data });
+    const result = await runCommand(buildBreakdown, [
+      'usage',
+      'breakdown',
+      '--model',
+      'qwen-plus',
+      '--format',
+      'text',
+    ]);
+    expect(result.exitCode ?? 0).toBe(0);
+    expect(result.stdout).toContain('last_record: 12345678901234567890');
+    expect(result.stdout).toContain('Showing 21 of 21');
+    expect(result.stdout).toContain('Page 1/1');
+    expect(result.stdout).not.toContain(String.fromCharCode(27));
   });
 });

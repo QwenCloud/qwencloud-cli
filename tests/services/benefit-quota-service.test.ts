@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getEventListeners } from 'node:events';
+import { CliError, networkError } from '../../src/utils/errors.js';
 import { BenefitQuotaService } from '../../src/services/benefit-quota-service.js';
 import type { BenefitMetadata } from '../../src/types/benefit.js';
 import {
@@ -39,6 +40,58 @@ describe('benefit model quota service', () => {
     vi.setSystemTime(OBSERVED_AT);
   });
   afterEach(() => vi.useRealTimers());
+
+  it('restarts only the failed shard from page one before a model write', async () => {
+    const codes = Array.from({ length: 41 }, (_, index) => 'model-template-' + index);
+    const pages: number[] = [];
+    let otherReads = 0;
+    const readInstances = (params: Record<string, unknown>) => {
+      const keys = params.TemplateCodes as string[];
+      const current = params.PageNum as number;
+      if (keys[0] === codes[40]) {
+        otherReads++;
+        return page([instance(codes[40], 'other')]);
+      }
+      pages.push(current);
+      if (current === 2 && pages.length === 2) throw networkError('Read interrupted');
+      if (current === 2) return page([instance(codes[1], 'same-model')], 2, 81);
+      const code = pages.length === 1 ? codes[2] : codes[0];
+      return page(
+        Array.from({ length: 80 }, () => instance(code, 'same-model')),
+        1,
+        81,
+      );
+    };
+    const api = makeBenefitApi(({ action, params }) => {
+      if (action === 'ListBailianFreetier')
+        return { Success: true, Data: codes.map((code) => template(code)) };
+      if (action === 'DescribeFqInstance') return readInstances(params ?? {});
+      throw new Error('Unexpected action: ' + action);
+    });
+    const service = new BenefitQuotaService(api.apiClient, async () => EMPTY_METADATA);
+    const result = await service.snapshot(undefined, true);
+    expect(pages).toEqual([1, 2, 1, 2]);
+    expect(otherReads).toBe(1);
+    expect(result.error).toBeNull();
+    expect(result.data.instanceCompleteness).toBe('complete');
+    expect(result.data.instances).toHaveLength(82);
+    expect(result.data.instances.some((row) => row.templateCode === codes[2])).toBe(false);
+  });
+
+  it('does not retry an authentication rejection while preparing a model write', async () => {
+    const failure = new CliError({ code: 'AUTH_REQUIRED', message: 'Sign in again', exitCode: 2 });
+    let reads = 0;
+    const api = makeBenefitApi(({ action }) => {
+      if (action === 'ListBailianFreetier') return { Success: true, Data: [template()] };
+      reads++;
+      throw failure;
+    });
+    const service = new BenefitQuotaService(api.apiClient, async () => EMPTY_METADATA);
+    const result = await service.snapshot(undefined, true);
+    expect(result.error).toBe(failure);
+    expect(result.data.instanceCompleteness).toBe('incomplete');
+    expect(reads).toBe(1);
+  });
 
   it('reads the nine model commodities together and preserves the observation time', async () => {
     const fixture = setup();

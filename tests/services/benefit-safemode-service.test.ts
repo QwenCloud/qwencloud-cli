@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getEventListeners } from 'node:events';
 import { BenefitQuotaService } from '../../src/services/benefit-quota-service.js';
 import { BenefitSafemodeService } from '../../src/services/benefit-safemode-service.js';
-import { CliError } from '../../src/utils/errors.js';
+import { CliError, networkError } from '../../src/utils/errors.js';
 import type { BenefitMetadata, SwitchInput } from '../../src/types/benefit.js';
 import {
   EMPTY_METADATA,
@@ -24,12 +24,13 @@ interface Settings {
   writeError?: unknown;
   refreshError?: unknown;
   instanceError?: unknown;
+  instanceResponse?: Record<string, unknown> | ((page: number) => Record<string, unknown>);
   metadata?: BenefitMetadata;
 }
 
 function setup(settings: Settings = {}) {
   let written = false;
-  const api = makeBenefitApi(({ action }) => {
+  const api = makeBenefitApi(({ action, params }) => {
     if (action === 'ListBailianFreetier') {
       if (written && settings.refreshError) throw settings.refreshError;
       return {
@@ -41,6 +42,15 @@ function setup(settings: Settings = {}) {
     }
     if (action === 'DescribeFqInstance') {
       if (settings.instanceError) throw settings.instanceError;
+      if (!written && settings.instanceResponse) {
+        const pageNumber = params?.PageNum;
+        if (typeof settings.instanceResponse === 'function') {
+          return settings.instanceResponse(Number(pageNumber));
+        }
+        return pageNumber === 1
+          ? settings.instanceResponse
+          : { ...settings.instanceResponse, Data: [], CurrentPage: pageNumber };
+      }
       return page(
         written
           ? (settings.afterInstances ?? [instance()])
@@ -110,7 +120,14 @@ describe('benefit free quota only service', () => {
       status: 'off',
       supportSafe: false,
     });
-    expect(result.data.summary).toEqual({ models: 2, on: 0, off: 1, unknown: 1 });
+    expect(result.data.summary).toEqual({
+      models: 2,
+      modelCount: 2,
+      settingCount: 2,
+      on: 0,
+      off: 1,
+      unknown: 1,
+    });
     expect(result.data.collectionCompleteness).toBe('complete');
     const withoutQuota = await fixture.service.status({ model: 'qwen-plus' });
     expect(withoutQuota.data.items).toEqual([]);
@@ -170,14 +187,226 @@ describe('benefit free quota only service', () => {
     ]);
   });
 
-  it('does not write when the same instance name matches more than one template', async () => {
+  it('returns every matching template once in the same order as all-model status', async () => {
     const fixture = setup({
-      beforeTemplates: [template('first'), template('second')],
-      beforeInstances: [instance('first', 'qwen-plus'), instance('second', 'qwen-plus')],
-      metadata: { ...EMPTY_METADATA, mapping: { 'qwen-plus': 'first' } },
+      beforeTemplates: [
+        template('first', 'qwen-plus', { Safemode: 'on' }),
+        template('near', 'qwen-plus-extra'),
+        template('second', 'qwen-plus'),
+        template('unnamed', '', { TemplateName: null }),
+      ],
+      beforeInstances: [
+        instance('second', 'qwen-plus', { InstanceName: 'grant-second' }),
+        instance('near', 'qwen-plus-extra', { InstanceName: 'grant-near' }),
+        instance('first', 'qwen-plus', { InstanceName: 'grant-first' }),
+        instance('first', 'qwen-plus', { InstanceName: 'grant-first-extra' }),
+        instance('unnamed', '', { InstanceName: 'grant-unnamed' }),
+      ],
+      metadata: { ...EMPTY_METADATA, mapping: { 'qwen-plus': 'second' } },
     });
-    const plan = await fixture.service.prepare({ state: 'on', model: 'qwen-plus' });
-    const result = await fixture.service.set(plan);
+    const all = await fixture.service.status();
+    const selected = await fixture.service.status({ model: 'qwen-plus' });
+
+    expect(selected.error).toBeNull();
+    expect(selected.data.items).toEqual(
+      all.data.items.filter((item) => item.modelCode === 'qwen-plus'),
+    );
+    expect(selected.data.items).toHaveLength(2);
+    expect(selected.data.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ templateCode: 'first', status: 'on' }),
+        expect.objectContaining({ templateCode: 'second', status: 'off' }),
+      ]),
+    );
+    expect(all.data.items).toContainEqual(
+      expect.objectContaining({ templateCode: 'unnamed', modelCode: null }),
+    );
+    expect.soft(all.data.summary).toEqual({
+      models: 4,
+      modelCount: 2,
+      settingCount: 4,
+      on: 1,
+      off: 3,
+      unknown: 0,
+    });
+    expect(selected.data.summary).toEqual({
+      models: 2,
+      modelCount: 1,
+      settingCount: 2,
+      on: 1,
+      off: 1,
+      unknown: 0,
+    });
+  });
+
+  it.each([
+    {
+      secondStatus: 'valid',
+      firstStatus: 'valid',
+      submitted: ['first', 'second'],
+      outcome: 'success',
+    },
+    {
+      secondStatus: 'expire',
+      firstStatus: 'valid',
+      submitted: ['first'],
+      outcome: 'partial_failure',
+    },
+    { secondStatus: 'expire', firstStatus: 'expire', submitted: [], outcome: 'failed' },
+  ])(
+    'applies one model across eligible settings: $outcome',
+    async ({ secondStatus, firstStatus, submitted, outcome }) => {
+      const fixture = setup({
+        beforeTemplates: [template('first'), template('second'), template('other', 'other-model')],
+        afterTemplates: [
+          template('first', 'qwen-plus', { Safemode: 'on' }),
+          template('second', 'qwen-plus', { Safemode: secondStatus === 'valid' ? 'on' : 'off' }),
+          template('other', 'other-model'),
+        ],
+        beforeInstances: [
+          instance('first', 'qwen-plus', { Status: firstStatus }),
+          instance('second', 'qwen-plus', { Status: secondStatus }),
+          instance('other', 'other-model'),
+        ],
+        metadata: { ...EMPTY_METADATA, mapping: { 'qwen-plus': 'first' } },
+      });
+      const plan = await fixture.service.prepare({ state: 'on', model: 'qwen-plus' });
+      const result = await fixture.service.set(plan);
+      expect(result.data).toMatchObject({
+        scope: 'model',
+        outcome,
+        summary: {
+          requestedModels: 1,
+          observedChanged: submitted.length,
+          failed: 2 - submitted.length,
+        },
+      });
+      expect(writes(fixture.requests)).toMatchObject(
+        submitted.length
+          ? [
+              {
+                action: 'BatchSwitchSafemode',
+                params: { Safemode: 'on', TemplateCodeList: submitted },
+              },
+            ]
+          : [],
+      );
+      if (outcome === 'failed') {
+        expect(result.error).toMatchObject({ code: 'BENEFIT_SWITCH_NOT_ALLOWED' });
+        expect(result.data.items.every((item) => item.switchReason === 'no_valid_quota')).toBe(
+          true,
+        );
+        expect(result.data.afterObservedAt).toBeNull();
+      }
+    },
+  );
+
+  it.each(['accepted', 'unsupported', 'no_valid_quota'] as const)(
+    'preserves the selected batch result for %s alongside a multi-setting model',
+    async (scenario) => {
+      const skipReason = scenario === 'accepted' ? null : scenario;
+      const skipped = skipReason !== null;
+      const fixture = setup({
+        beforeTemplates: [
+          template('first', 'model-a'),
+          template('second', 'model-a', { SupportSafe: skipReason !== 'unsupported' }),
+          template('other', 'model-b'),
+        ],
+        afterTemplates: [
+          template('first', 'model-a', { Safemode: 'on' }),
+          template('second', 'model-a', { Safemode: skipped ? 'off' : 'on' }),
+          template('other', 'model-b', { Safemode: skipped ? 'on' : 'off' }),
+        ],
+        beforeInstances: [
+          instance('first', 'model-a'),
+          instance('second', 'model-a', {
+            Status: skipReason === 'no_valid_quota' ? 'expire' : 'valid',
+          }),
+          instance('other', 'model-b'),
+        ],
+      });
+      const result = await fixture.service.set(
+        await fixture.service.prepare({ state: 'on', models: ['model-a', 'model-b'] }),
+      );
+      expect(writes(fixture.requests)).toMatchObject([
+        {
+          action: 'BatchSwitchSafemode',
+          params: {
+            Safemode: 'on',
+            TemplateCodeList: skipped ? ['first', 'other'] : ['first', 'second', 'other'],
+          },
+        },
+      ]);
+      expect(result.data.summary).toMatchObject({
+        requestedModels: 2,
+        observedChanged: 2,
+        accepted: skipped ? 0 : 1,
+        skipped: skipped ? 1 : 0,
+        failed: 0,
+      });
+      expect(result.data.items[1]).toMatchObject(
+        skipped
+          ? {
+              modelCode: 'model-a',
+              templateCode: 'second',
+              result: 'skipped',
+              submitted: false,
+              switchReason: skipReason,
+              error: null,
+            }
+          : { modelCode: 'model-a', templateCode: 'second', result: 'observed_target' },
+      );
+      expect(result.data.items[2]).toMatchObject({
+        modelCode: 'model-b',
+        result: skipped ? 'observed_target' : 'accepted',
+        to: skipped ? 'on' : 'off',
+      });
+      expect(result.data.outcome).toBe('success');
+      expect(result.error).toBeNull();
+    },
+  );
+
+  it('reports selected association conflicts without changing collection completeness or setting them', async () => {
+    const fixture = setup({
+      beforeTemplates: [
+        template('first'),
+        template('second'),
+        template('unrelated', 'unrelated-model'),
+      ],
+      beforeInstances: [
+        instance('first', 'qwen-plus'),
+        instance('second', 'qwen-plus'),
+        instance('second', 'other-model', { InstanceName: 'conflicting-grant' }),
+        instance('unrelated', 'unrelated-model', { InstanceName: 'unrelated-grant' }),
+      ],
+    });
+    const selected = await fixture.service.status({ model: 'qwen-plus' });
+    const unaffected = await fixture.service.status({ model: 'unrelated-model' });
+    const result = await fixture.service.set(
+      await fixture.service.prepare({ state: 'on', model: 'qwen-plus' }),
+    );
+
+    expect(selected.error).toBeNull();
+    expect(selected.data).toMatchObject({
+      items: [{ templateCode: 'first', modelCode: 'qwen-plus', status: 'off' }],
+      collectionCompleteness: 'complete',
+    });
+    expect.soft(selected.data.diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: 'MODEL_ASSOCIATION_UNCONFIRMED',
+        modelCode: 'qwen-plus',
+        count: 1,
+        message: expect.stringMatching(
+          /settings for qwen-plus.*could not be associated.*incomplete/i,
+        ),
+      }),
+    );
+    expect(unaffected.data.items).toMatchObject([{ modelCode: 'unrelated-model' }]);
+    expect(unaffected.data.diagnostics).not.toContainEqual(
+      expect.objectContaining({
+        code: 'MODEL_ASSOCIATION_UNCONFIRMED',
+      }),
+    );
     expect(result.error).toMatchObject({ code: 'MODEL_UNRESOLVED' });
     expect(writes(fixture.requests)).toEqual([]);
   });
@@ -251,18 +480,164 @@ describe('benefit free quota only service', () => {
     },
   );
 
-  it('allows closing a supported on switch even when instance collection fails', async () => {
+  it.each(['model', 'models'] as const)(
+    'stops a named %s disablement before any write when instance reads still fail',
+    async (scope) => {
+      const fixture = setup({
+        beforeTemplates: [template(undefined, undefined, { Safemode: 'on' })],
+        instanceError: networkError('Instances unavailable'),
+      });
+      const selection =
+        scope === 'model' ? { model: 'qwen-plus' } : { models: ['qwen-plus', 'qwen-max'] };
+      await expect(fixture.service.prepare({ state: 'off', ...selection })).rejects.toMatchObject({
+        code: 'NETWORK_ERROR',
+        exitCode: 3,
+        message: expect.stringMatching(/No settings were changed.*Instances unavailable/),
+      });
+      expect(fixture.requests.filter(({ action }) => action === 'DescribeFqInstance')).toHaveLength(
+        2,
+      );
+      expect(writes(fixture.requests)).toEqual([]);
+    },
+  );
+
+  it.each([
+    { state: 'on', retryCompletes: true, unknownScope: false },
+    { state: 'off', retryCompletes: true, unknownScope: false },
+    { state: 'on', retryCompletes: false, unknownScope: false },
+    { state: 'off', retryCompletes: false, unknownScope: true },
+  ] as const)(
+    'checks named $state after a short instance page (complete retry: $retryCompletes, unknown scope: $unknownScope)',
+    async ({ state, retryCompletes, unknownScope }) => {
+      const from = state === 'on' ? 'off' : 'on';
+      const knownInstance = instance(undefined, undefined, {
+        Status: state === 'on' ? 'valid' : 'expire',
+      });
+      const otherTemplates = unknownScope ? [template('unseen', 'unseen')] : [];
+      let reads = 0;
+      const fixture = setup({
+        beforeTemplates: [template(undefined, undefined, { Safemode: from }), ...otherTemplates],
+        afterTemplates: [template(undefined, undefined, { Safemode: state }), ...otherTemplates],
+        instanceResponse: (pageNumber) => {
+          if (pageNumber === 1) reads += 1;
+          return page(
+            pageNumber === 1 ? [knownInstance] : [],
+            pageNumber,
+            retryCompletes && reads > 1 ? 1 : 2,
+          );
+        },
+        afterInstances: [knownInstance],
+      });
+
+      const plan = await fixture.service.prepare({ state, model: 'qwen-plus' });
+      expect(
+        fixture.requests.filter(
+          ({ action, params }) => action === 'DescribeFqInstance' && params?.PageNum === 1,
+        ),
+      ).toHaveLength(2);
+      const result = await fixture.service.set(plan);
+      expect(result.error).toBeNull();
+      if (!retryCompletes) {
+        expect(writes(fixture.requests)).toEqual([]);
+        expect(result.data).toMatchObject({
+          resultCompleteness: 'incomplete',
+          summary: { observedChanged: 0, skipped: 1, failed: 0 },
+          items: [
+            {
+              modelCode: 'qwen-plus',
+              result: 'skipped',
+              submitted: false,
+              skipReason: 'quota_incomplete',
+            },
+          ],
+        });
+        expect(result.data.diagnostics).toContainEqual(
+          expect.objectContaining({
+            code: 'MODEL_SWITCH_SCOPE_INCOMPLETE',
+            modelCode: 'qwen-plus',
+          }),
+        );
+        return;
+      }
+      expect(writes(fixture.requests)).toMatchObject([
+        { action: 'SwitchSafemode', params: { templateCode: 'quota-plus-intl', safemode: state } },
+      ]);
+      expect(result.data).toMatchObject({
+        resultCompleteness: 'complete',
+        summary: { observedChanged: 1, skipped: 0, failed: 0, unverified: 0 },
+        items: [
+          {
+            modelCode: 'qwen-plus',
+            templateCode: 'quota-plus-intl',
+            from,
+            to: state,
+            submitted: true,
+          },
+        ],
+      });
+      expect(
+        result.data.diagnostics.filter(({ code }) => code === 'MODEL_SWITCH_SCOPE_INCOMPLETE'),
+      ).toEqual([]);
+    },
+  );
+
+  it.each([{ Data: null }, {}, { Data: [] }])(
+    'does not write from a metadata-only association when a positive-total page has no rows (%j)',
+    async (fields) => {
+      const fixture = setup({
+        beforeTemplates: [template(undefined, undefined, { Safemode: 'on' })],
+        instanceResponse: { ...fields, TotalCount: 1, CurrentPage: 1, PageSize: 80 },
+      });
+      const plan = await fixture.service.prepare({ state: 'off', model: 'qwen-plus' });
+      const result = await fixture.service.set(plan);
+      expect(writes(fixture.requests)).toEqual([]);
+      expect(result.error).toBeNull();
+      expect(result.data).toMatchObject({
+        resultCompleteness: 'incomplete',
+        summary: { observedChanged: 0, failed: 0 },
+        items: [{ modelCode: 'qwen-plus', result: 'skipped', submitted: false, error: null }],
+      });
+      expect(result.data.items).not.toContainEqual(
+        expect.objectContaining({ templateCode: 'quota-plus-intl' }),
+      );
+      expect(result.data.diagnostics).toContainEqual(
+        expect.objectContaining({ code: 'MODEL_SWITCH_SCOPE_INCOMPLETE', modelCode: 'qwen-plus' }),
+      );
+      expect(result.data.diagnostics).not.toContainEqual(
+        expect.objectContaining({ code: 'MODEL_UNRESOLVED' }),
+      );
+    },
+  );
+
+  it('aborts a named set when instance Data has a malformed shape', async () => {
     const fixture = setup({
       beforeTemplates: [template(undefined, undefined, { Safemode: 'on' })],
-      instanceError: new Error('Instances unavailable'),
+      instanceResponse: { Data: {}, TotalCount: 1, CurrentPage: 1, PageSize: 80 },
     });
-    const status = await fixture.service.status();
-    expect(status.error).toBeInstanceOf(Error);
-    expect(status.data.items).toEqual([]);
-    const plan = await fixture.service.prepare({ state: 'off', model: 'qwen-plus' });
-    await fixture.service.set(plan);
-    expect(writes(fixture.requests)).toHaveLength(1);
-    expect(writes(fixture.requests)[0]?.params).toMatchObject({ safemode: 'off' });
+    await expect(
+      fixture.service.prepare({ state: 'off', model: 'qwen-plus' }),
+    ).rejects.toMatchObject({
+      exitCode: 1,
+      message: expect.stringMatching(/No settings were changed/),
+    });
+    expect(writes(fixture.requests)).toEqual([]);
+  });
+
+  it('keeps the commodity-scoped write available when only instance reads fail', async () => {
+    const fixture = setup({ instanceError: networkError('Instances unavailable') });
+    const result = await fixture.service.set(
+      await fixture.service.prepare({ state: 'off', all: true }),
+    );
+    expect(result.error).toBeNull();
+    expect(writes(fixture.requests)).toMatchObject([
+      {
+        action: 'BatchSwitchSafemode',
+        params: { Safemode: 'off', CommodityCodeList: expect.any(Array) },
+      },
+    ]);
+    expect(fixture.requests.filter(({ action }) => action === 'DescribeFqInstance')).toHaveLength(
+      2,
+    );
   });
 
   it('marks eligibility unknown when template collection is incomplete', async () => {
@@ -422,7 +797,7 @@ describe('benefit free quota only service', () => {
     });
     expect(result.data.summary).toMatchObject({
       requestedModels: 5,
-      observedChanged: 2,
+      observedChanged: 1,
       unchanged: 1,
       skipped: 1,
       failed: 1,
@@ -1096,6 +1471,44 @@ describe('benefit free quota only service', () => {
       expect(result.data.counts).toBeNull();
       expect(result.data.items[0]?.result).toBe('unverified');
       expect(writes(fixture.requests)).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    { owner: 'model-b', receipt: { Success: null, Data: [] }, to: 'off', result: 'unverified' },
+    { owner: 'model-a', receipt: { Success: null, Data: [] }, to: 'off', result: 'unverified' },
+    { owner: 'model-b', receipt: { Success: true, Data: [] }, to: null, result: 'accepted' },
+    { owner: 'model-a', receipt: { Success: true, Data: [] }, to: null, result: 'accepted' },
+  ])(
+    'reports an unconfirmed change alongside an already satisfied setting ($owner, $to)',
+    async ({ owner, receipt, to, result: itemResult }) => {
+      const alreadyOn = template('already-on', 'model-a', { Safemode: 'on' });
+      const instances = [instance('already-on', 'model-a'), instance('pending', owner)];
+      const fixture = setup({
+        beforeTemplates: [alreadyOn, template('pending', owner)],
+        afterTemplates: [alreadyOn, template('pending', owner, { Safemode: to })],
+        beforeInstances: instances,
+        afterInstances: instances,
+        writeResponse: receipt,
+      });
+      const plan = await fixture.service.prepare({
+        state: 'on',
+        models: [...new Set(['model-a', owner])],
+      });
+      const result = await fixture.service.set(plan);
+
+      expect(result.error).toMatchObject({ exitCode: 1 });
+      expect(result.data.outcome).toBe('unverified');
+      expect(result.data.items).toMatchObject([
+        { templateCode: 'already-on', to: 'on', result: 'unchanged', submitted: false },
+        { templateCode: 'pending', to, result: itemResult, submitted: true },
+      ]);
+      expect(writes(fixture.requests)).toMatchObject([
+        {
+          action: 'BatchSwitchSafemode',
+          params: { Safemode: 'on', TemplateCodeList: ['pending'] },
+        },
+      ]);
     },
   );
 

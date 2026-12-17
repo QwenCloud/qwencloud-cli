@@ -1,40 +1,40 @@
-/**
- * `usage logs` — paginated call-log query.
- *
- * Resolves the time range, dispatches to UsageService via the CliFacade, then
- * fans out to the three rendering modes (TUI / TEXT / JSON). Filter flags
- * (`--model`, `--status`) are repeatable; `--request-id` can be combined
- * with other filters for intersection queries.
- */
-
-import React from 'react';
+/** Query usage logs and keep exit status tied to active page loads. */
 import type { Command } from 'commander';
-import type { ClientFactory } from '../../api/client.js';
+import { toUsageLogsJson } from '../../output/usage-consumption.js';
+import { createClient, type ClientFactory } from '../../api/client.js';
+import type {
+  ConsumptionLogStatusType,
+  UsageConsumptionLogsResponse,
+} from '../../types/usage-consumption.js';
 import { resolveFormatFromCommand, outputJSON } from '../../output/format.js';
-import { resolveDateRange, formatDate } from '../../utils/date.js';
 import { getEffectiveConfig } from '../../config/manager.js';
 import { ensureAuthenticated } from '../../auth/credentials.js';
-import { withSpinner } from '../../ui/spinner.js';
-import { buildUsageLogsViewModel } from '../../view-models/usage/index.js';
-import { renderUsageLogsInk, buildUsageLogRows, USAGE_LOG_COLUMNS } from '../../ui/UsageLogs.js';
-import { InteractiveTable } from '../../ui/InteractiveTable.js';
-import { renderInteractive } from '../../ui/render.js';
-import { renderTextUsageLogs } from '../../output/text/usage.js';
-import { CliError, handleError } from '../../utils/errors.js';
-import { EXIT_CODES } from '../../utils/exit-codes.js';
-import type { UsageLogsOptions, UsageLogStatusType } from '../../services/usage-service.js';
+import { runInitialUsageQuery } from './initial-query.js';
+import { buildConsumptionLogsViewModel } from '../../view-models/usage-consumption-logs.js';
+import {
+  renderUsageTable,
+  usageTextLines,
+  type UsageTableOptions,
+  type UsageTablePage,
+} from '../../ui/UsageTable.js';
+import {
+  formatUsageTime,
+  usageDataNotice,
+  usageTimeNote,
+  usageUpdatedLine,
+  usageWorkspaceLine,
+} from '../../view-models/usage-consumption.js';
+import { theme } from '../../ui/theme.js';
+import { invalidArgError, HandledError } from '../../utils/errors.js';
+import { handleUsageError } from '../../utils/usage-errors.js';
+import { isUsageIncomplete } from '../../utils/consumption.js';
+import {
+  resolveUsageRange,
+  normalizeUsageModels,
+  parseUsagePagination,
+} from '../../utils/usage-query.js';
 
-const DEFAULT_PAGE = 1;
-const DEFAULT_PAGE_SIZE = 20;
-const MAX_PAGE_SIZE = 50;
-const MAX_RANGE_DAYS = 14;
-
-/**
- * Maps user-facing status aliases (case-insensitive) onto the canonical
- * upstream enum values. Lookup happens after `toLowerCase()`, so all keys
- * here are lowercase.
- */
-const STATUS_ALIAS_MAP: Record<string, UsageLogStatusType> = {
+const STATUS: Record<string, ConsumptionLogStatusType> = {
   '0': 'CANCEL',
   cancel: 'CANCEL',
   canceled: 'CANCEL',
@@ -48,230 +48,171 @@ const STATUS_ALIAS_MAP: Record<string, UsageLogStatusType> = {
   'server-error': 'SERVER_ERROR',
   server_error: 'SERVER_ERROR',
 };
-
-function collect(value: string, previous: string[] | undefined): string[] {
+export const CONSUMPTION_LOG_COLUMNS = [
+  { key: 'requestId', header: 'Request ID', wrap: true },
+  { key: 'time', header: 'Time' },
+  { key: 'model', header: 'Model', wrap: false },
+  { key: 'statusCode', header: 'Status' },
+  { key: 'latency', header: 'Latency' },
+  { key: 'ttft', header: 'TTFT' },
+  { key: 'errorCode', header: 'Error' },
+  { key: 'usage', header: 'Usage' },
+];
+export function collectRepeatable(value: string, previous: string[] | undefined): string[] {
   return previous ? [...previous, value] : [value];
 }
-
-/** Logs-specific time range: hour/day presets fall back to resolveDateRange
- *  for week/month-style values used by the rest of the CLI. */
-function resolveLogsTimeRange(opts: { from?: string; to?: string; period?: string }): {
-  from: string;
-  to: string;
-} {
-  if (opts.from || opts.to) {
-    const from = opts.from;
-    const to = opts.to;
-    if (!from && to) {
-      const toDate = new Date(to + 'T00:00:00');
-      toDate.setDate(toDate.getDate() - 7);
-      return resolveDateRange({ from: formatDate(toDate), to });
-    }
-    return resolveDateRange({
-      ...(from ? { from } : {}),
-      ...(to ? { to } : {}),
-    });
-  }
-  const period = opts.period;
-  if (period) {
-    const m = /^(\d+)([hd])$/.exec(period);
-    if (m) {
-      const n = parseInt(m[1], 10);
-      const ms = m[2] === 'h' ? n * 3600 * 1000 : n * 86400 * 1000;
-      const now = new Date();
-      return {
-        from: new Date(now.getTime() - ms).toISOString(),
-        to: now.toISOString(),
-      };
-    }
-    if (period === 'today') {
-      const now = new Date();
-      const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      return { from: startOfDay.toISOString(), to: now.toISOString() };
-    }
-    if (period === 'yesterday') {
-      const now = new Date();
-      const startOfYesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-      const endOfYesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      return { from: startOfYesterday.toISOString(), to: endOfYesterday.toISOString() };
-    }
-    return resolveDateRange({ period });
-  }
-  const now = new Date();
-  const sevenDaysAgo = new Date(now);
-  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-  sevenDaysAgo.setHours(0, 0, 0, 0);
-
+function logContext(data: UsageConsumptionLogsResponse, calendarLabel?: string): string[] {
+  return [
+    calendarLabel ??
+      formatUsageTime(data.period.from, data.period.timezone) +
+        ' → ' +
+        formatUsageTime(data.period.to, data.period.timezone),
+    usageWorkspaceLine(data.scope, data.scope.region),
+    'Filters: models=' +
+      (data.filters.models.join(', ') || 'all') +
+      '; status=' +
+      (data.filters.statusCodeTypes.join(', ') || 'all') +
+      (data.filters.requestId ? '; request ID=' + data.filters.requestId : ''),
+    usageUpdatedLine(data.meta.as_of, data.period.timezone),
+    ...usageDataNotice(data.meta),
+  ];
+}
+function logsPage(data: UsageConsumptionLogsResponse, calendarLabel?: string): UsageTablePage {
   return {
-    from: sevenDaysAgo.toISOString(),
-    to: now.toISOString(),
+    rows: buildConsumptionLogsViewModel(data).items.map((row) => ({
+      requestId: row.requestId,
+      time: formatUsageTime(row.time, data.period.timezone),
+      model: row.model,
+      statusCode:
+        row.statusColor === 'green'
+          ? theme.success(String(row.statusCode))
+          : theme.error(String(row.statusCode)),
+      latency: row.latencyDisplay,
+      ttft: row.firstOutputDisplay,
+      errorCode: row.errorCode ?? '-',
+      usage: row.usage,
+    })),
+    metadata: logContext(data, calendarLabel),
+    notes: [
+      ...data.meta.warnings.map((warning) => 'Warning: ' + warning),
+      usageTimeNote(data.period),
+    ],
+    totalItems: data.totalCount,
+    retryable: isUsageIncomplete(data.meta),
+    ...(data.totalCountUnavailable ? { totalCountUnavailable: true } : {}),
   };
+}
+function logsTable(data: UsageConsumptionLogsResponse, calendarLabel?: string): UsageTableOptions {
+  return {
+    title: 'Usage logs',
+    columns: CONSUMPTION_LOG_COLUMNS,
+    totalItems: data.totalCount,
+    perPage: data.pageSize,
+    initialPage: data.page,
+    initial: logsPage(data, calendarLabel),
+    collectionComplete: data.meta.collection_status === 'complete',
+    loadPage: async () => logsPage(data),
+  };
+}
+export function renderConsumptionLogsText(data: UsageConsumptionLogsResponse): void {
+  const options = logsTable(data);
+  console.log(usageTextLines(options, Math.max(1, (process.stdout.columns || 120) - 2)).join('\n'));
+  for (const warning of data.meta.warnings) console.error('Warning: ' + warning);
 }
 
 export function usageLogsAction(
   cmd: Command,
-  getClient: ClientFactory,
-): (...args: any[]) => void | Promise<void> {
-  return async function (this: Command, options: Record<string, unknown>) {
-    const config = getEffectiveConfig();
-    const format = resolveFormatFromCommand(this ?? cmd, config);
-
+  getClient: ClientFactory = createClient,
+): (...args: unknown[]) => Promise<void> {
+  return async function (this: Command, ...args: unknown[]) {
+    const options = args[0] as Record<string, string | string[] | undefined>;
+    const format = resolveFormatFromCommand(this ?? cmd, getEffectiveConfig());
     try {
-      const fromOpt = typeof options.from === 'string' ? options.from : undefined;
-      const toOpt = typeof options.to === 'string' ? options.to : undefined;
-      const periodOpt = typeof options.period === 'string' ? options.period : undefined;
-      let dateRange: { from: string; to: string };
-      try {
-        dateRange = resolveLogsTimeRange({
-          ...(fromOpt ? { from: fromOpt } : {}),
-          ...(toOpt ? { to: toOpt } : {}),
-          ...(periodOpt ? { period: periodOpt } : {}),
-        });
-      } catch (err) {
-        throw new CliError({
-          code: 'INVALID_ARGUMENT',
-          message: err instanceof Error ? err.message : 'Invalid time range',
-          exitCode: EXIT_CODES.INVALID_ARGUMENT,
-        });
-      }
-
-      const fromMs = new Date(dateRange.from).getTime();
-      const toMs = new Date(dateRange.to).getTime();
-      const diffDays = (toMs - fromMs) / (24 * 60 * 60 * 1000);
-      if (diffDays > MAX_RANGE_DAYS) {
-        throw new CliError({
-          code: 'INVALID_ARGUMENT',
-          message: 'Time range cannot be longer than 14 days.',
-          exitCode: EXIT_CODES.INVALID_ARGUMENT,
-        });
-      }
-
-      const models = Array.isArray(options.model) ? (options.model as string[]) : undefined;
-      const statusRaw = Array.isArray(options.status) ? (options.status as string[]) : undefined;
-      const statusCodeTypes = statusRaw
-        ? statusRaw
-            .map((s) => STATUS_ALIAS_MAP[s.toLowerCase()])
-            .filter((s): s is UsageLogStatusType => Boolean(s))
-        : undefined;
-      const modelRequestId =
-        typeof options.requestId === 'string' && options.requestId.length > 0
-          ? options.requestId
-          : undefined;
-      const page = clampPage(options.page);
-      const pageSize = clampPageSize(options.pageSize);
-
+      const from = options.from as string | undefined;
+      const to = options.to as string | undefined;
+      const period = options.period as string | undefined;
+      const range = resolveUsageRange({ from, to, period }, 'logs');
+      const calendarLabel =
+        from?.length === 10 && to?.length === 10
+          ? from === to
+            ? from
+            : `${from} → ${to}`
+          : period === 'today' || period === 'yesterday'
+            ? formatUsageTime(range.from, range.timezone).slice(0, 10)
+            : undefined;
+      const models = normalizeUsageModels(options.model);
+      const statusRaw =
+        options.status === undefined
+          ? []
+          : Array.isArray(options.status)
+            ? options.status
+            : [options.status];
+      if (statusRaw.some((status) => !Object.hasOwn(STATUS, status.toLowerCase())))
+        throw invalidArgError('Invalid status. Use 0, 2xx, 4xx or 5xx.');
+      const statusCodeTypes = [...new Set(statusRaw.map((status) => STATUS[status.toLowerCase()]))];
+      const requestId = (options.requestId as string | undefined)?.trim();
+      if (options.requestId !== undefined && !requestId)
+        throw invalidArgError('Request ID must not be empty.');
+      const { page, pageSize } = parseUsagePagination({
+        page: options.page as string | undefined,
+        pageSize: options.pageSize as string | undefined,
+      });
       await ensureAuthenticated();
       const client = await getClient();
-
-      const callOpts: UsageLogsOptions = {
-        from: dateRange.from,
-        to: dateRange.to,
+      const query = {
+        range,
+        ...(typeof options.workspace === 'string' ? { workspaceId: options.workspace } : {}),
+        models,
+        statusCodeTypes,
+        ...(requestId ? { requestId } : {}),
         page,
         pageSize,
       };
-      if (models && models.length > 0) callOpts.models = models;
-      if (statusCodeTypes && statusCodeTypes.length > 0) {
-        callOpts.statusCodeTypes = statusCodeTypes;
-      }
-      if (modelRequestId) callOpts.modelRequestId = modelRequestId;
-
-      const data = await withSpinner(
-        'Fetching usage logs',
-        () => client.getUsageLogs(callOpts),
-        format,
+      const data = await runInitialUsageQuery('Fetching usage logs', format, (signal) =>
+        client.getUsageConsumptionLogs({ ...query, signal }),
       );
-
-      if (format === 'json') {
-        outputJSON(data);
-        return;
+      // Retrying a page can clear its own failure, never another page's incomplete data.
+      const incompletePages = new Set<number>();
+      if (isUsageIncomplete(data.meta)) incompletePages.add(data.page);
+      if (format === 'json') outputJSON(toUsageLogsJson(data));
+      else {
+        let interrupted = false;
+        await renderUsageTable(
+          {
+            ...logsTable(data, calendarLabel),
+            onInterrupt: () => {
+              interrupted = true;
+            },
+            loadPage: async (next, signal) => {
+              try {
+                const value = await client.getUsageConsumptionLogs({
+                  ...query,
+                  workspaceId: data.scope.id,
+                  page: next,
+                  signal,
+                });
+                // A response may settle during terminal cleanup after quit or resize.
+                signal?.throwIfAborted();
+                if (value.meta.collection_status !== 'complete' && !value.totalCountUnavailable)
+                  throw new Error('Usage logs page is incomplete.');
+                if (isUsageIncomplete(value.meta)) incompletePages.add(next);
+                else incompletePages.delete(next);
+                return logsPage({ ...value, scope: data.scope }, calendarLabel);
+              } catch (error) {
+                if (!signal?.aborted) incompletePages.add(next);
+                throw error;
+              }
+            },
+          },
+          format === 'text' ? 'text' : 'table',
+        );
+        if (interrupted) throw new HandledError(130);
+        if (format === 'text' || !process.stdin.isTTY || !process.stdout.isTTY)
+          for (const warning of data.meta.warnings) console.error('Warning: ' + warning);
       }
-
-      const vm = buildUsageLogsViewModel(data);
-
-      if (format === 'text') {
-        renderTextUsageLogs(vm);
-        return;
-      }
-
-      // Interactive paginated table when stdout is a real TTY. Falls back to
-      // the static Ink renderer for piped/redirected output and for empty
-      // result sets, where there is nothing to page through.
-      const isInteractive = !!(process.stdin.isTTY && process.stdout.isTTY && format === 'table');
-      if (isInteractive && !vm.isEmpty) {
-        const loadPage = async (pageNum: number): Promise<Record<string, string>[]> => {
-          const pageData = await client.getUsageLogs({ ...callOpts, page: pageNum });
-          const pageVm = buildUsageLogsViewModel(pageData);
-          return buildUsageLogRows(pageVm.items);
-        };
-
-        const initialRows = buildUsageLogRows(vm.items);
-        const subtitle = vm.periodLabel || undefined;
-
-        const tableProps: {
-          columns: typeof USAGE_LOG_COLUMNS;
-          totalItems: number;
-          perPage: number;
-          loadPage: typeof loadPage;
-          initialPage: number;
-          initialRows: Record<string, string>[];
-          title: string;
-          subtitle?: string;
-        } = {
-          columns: USAGE_LOG_COLUMNS,
-          totalItems: vm.totalCount,
-          perPage: pageSize,
-          loadPage,
-          initialPage: page,
-          initialRows,
-          title: 'Usage Logs',
-        };
-        if (subtitle) tableProps.subtitle = subtitle;
-
-        await renderInteractive(React.createElement(InteractiveTable, tableProps));
-        return;
-      }
-
-      await renderUsageLogsInk(vm);
+      if (incompletePages.size) throw new HandledError(1);
     } catch (error) {
-      handleError(error, format);
+      handleUsageError(error, format);
     }
   };
-}
-
-export function registerUsageLogsCommand(parent: Command, getClient: ClientFactory): Command {
-  const logs = parent
-    .command('logs')
-    .description('Browse paginated call logs filtered by time, model, and status')
-    .option('--from <date>', 'Start date (YYYY-MM-DD or RFC3339)')
-    .option('--to <date>', 'End date (YYYY-MM-DD or RFC3339)')
-    .option('--period <preset>', 'Period preset: today, yesterday, week, 1h, 24h, 7d, 14d')
-    .option('--model <id>', 'Model id (repeatable)', collect)
-    .option(
-      '--status <type>',
-      'Status filter: 0 (cancel), 2xx (success), 4xx (client error), 5xx (server error). Repeatable',
-      collect,
-    )
-    .option('--request-id <id>', 'Filter by exact request id')
-    .option('--page <n>', 'Page number', (v) => parseInt(v, 10), DEFAULT_PAGE)
-    .option(
-      '--page-size <n>',
-      `Page size (1..${MAX_PAGE_SIZE})`,
-      (v) => parseInt(v, 10),
-      DEFAULT_PAGE_SIZE,
-    )
-    .option('--format <fmt>', 'Output format: table, json, text (default: auto)');
-
-  logs.action(usageLogsAction(logs, getClient));
-  return logs;
-}
-
-function clampPage(raw: unknown): number {
-  const n = typeof raw === 'number' ? raw : Number(raw);
-  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : DEFAULT_PAGE;
-}
-
-function clampPageSize(raw: unknown): number {
-  const n = typeof raw === 'number' ? raw : Number(raw);
-  if (!Number.isFinite(n) || n < 1) return DEFAULT_PAGE_SIZE;
-  return Math.min(MAX_PAGE_SIZE, Math.floor(n));
 }

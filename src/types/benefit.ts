@@ -9,6 +9,7 @@ export type CouponType = 'voucher' | 'full-reduction' | 'discount';
 export interface Diagnostic {
   code: string;
   message: string;
+  modelCode?: string;
   templateCode?: string;
   count?: number;
 }
@@ -101,7 +102,17 @@ export interface SwitchEligibility {
 }
 export interface StatusResult {
   items: (BenefitTemplate & SwitchEligibility)[];
-  summary: { models: number; on: number; off: number; unknown: number };
+  summary: {
+    /** Legacy count of setting rows. */
+    models: number;
+    /** Distinct known model codes in the full result. */
+    modelCount: number;
+    /** Settings in the full result before pagination. */
+    settingCount: number;
+    on: number;
+    off: number;
+    unknown: number;
+  };
   filters: { model: string | null };
   collectionCompleteness: Completeness;
   diagnostics: Diagnostic[];
@@ -155,6 +166,10 @@ export interface BenefitSnapshot {
   collectionCompleteness: Completeness;
   templateCompleteness: Completeness;
   instanceCompleteness: Completeness;
+  /** A successful instance collection was still missing rows after retry. */
+  instanceDetailsMissing?: boolean;
+  /** Instance owners observed on validated pages across attempts in a scoped write. */
+  observedTemplateOwners?: Map<string, Set<string>>;
   diagnostics: Diagnostic[];
   observedAt: string;
 }

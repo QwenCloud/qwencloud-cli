@@ -7,7 +7,7 @@ import {
   clearActiveBenefitPromptInterface,
   setActiveBenefitPromptInterface,
 } from '../../src/commands/benefit/confirm.js';
-import { CliError } from '../../src/utils/errors.js';
+import { CliError, networkError } from '../../src/utils/errors.js';
 import { makeMockApiClient } from '../helpers/api-client.js';
 import { runCommand } from '../helpers/run-command.js';
 import {
@@ -17,6 +17,7 @@ import {
   quotaInstance,
   quotaResult,
   statusResult,
+  switchResult,
 } from '../helpers/benefit-result-fixtures.js';
 import {
   coupon,
@@ -42,21 +43,32 @@ function fixture(
   refreshFailure?: unknown,
   batchResponse?: unknown,
   initialState: 'on' | 'off' = 'off',
+  reads?: {
+    templates: (written: boolean) => ReturnType<typeof template>[];
+    instances: (
+      written: boolean,
+      pageNumber: number,
+      templateCodes: string[],
+    ) => ReturnType<typeof page>;
+  },
 ) {
   let written = false;
-  const api = makeBenefitApi(({ action }) => {
+  const api = makeBenefitApi(({ action, params }) => {
     if (failure) throw failure;
     if (written && refreshFailure && action === 'ListBailianFreetier') throw refreshFailure;
     if (action === 'ListBailianFreetier')
       return {
         Success: true,
-        Data: [
+        Data: reads?.templates(written) ?? [
           template(undefined, undefined, { Safemode: written ? 'on' : initialState }),
           template('quota-max', 'qwen-max', { Safemode: written ? 'on' : initialState }),
         ],
       };
     if (action === 'DescribeFqInstance')
-      return page([instance(), instance('quota-max', 'qwen-max')]);
+      return (
+        reads?.instances(written, Number(params?.PageNum), params?.TemplateCodes as string[]) ??
+        page([instance(), instance('quota-max', 'qwen-max')])
+      );
     if (action === 'DescribeCoupon') return page([coupon()]);
     if (action === 'SwitchSafemode' || action === 'BatchSwitchSafemode') {
       written = true;
@@ -114,6 +126,123 @@ function writes(requests: FlatRequest[]) {
   );
 }
 
+function namedQuotaFixture(
+  initialState: 'on' | 'off',
+  targetState: 'on' | 'off',
+  {
+    secondTemplate = 'quota-plus-intl',
+    secondState = 'on',
+    secondSupportSafe = true,
+    conflictingSecondModel,
+    firstStatus = 'valid',
+    additionalGrantTemplates = [],
+    batchResponse = { Success: true, Data: [] },
+  }: {
+    secondTemplate?: string;
+    secondState?: 'on' | 'off';
+    secondSupportSafe?: boolean;
+    conflictingSecondModel?: string;
+    firstStatus?: 'valid' | 'expire';
+    additionalGrantTemplates?: string[];
+    batchResponse?: unknown;
+  } = {},
+) {
+  const instances = [
+    instance(undefined, undefined, { Status: firstStatus }),
+    instance(secondTemplate, 'qwen-plus', { InstanceName: 'second-grant', Status: 'expire' }),
+  ];
+  if (conflictingSecondModel) {
+    instances.push(
+      instance(secondTemplate, conflictingSecondModel, { InstanceName: 'conflicting-grant' }),
+    );
+  }
+  for (const [index, code] of additionalGrantTemplates.entries()) {
+    instances.push(instance(code, 'qwen-plus', { InstanceName: `additional-grant-${index}` }));
+  }
+  return fixture(undefined, undefined, undefined, batchResponse, initialState, {
+    templates: (written) => {
+      const templates = [
+        template(undefined, undefined, { Safemode: written ? targetState : initialState }),
+      ];
+      for (const code of new Set([secondTemplate, ...additionalGrantTemplates])) {
+        if (code !== 'quota-plus-intl') {
+          templates.push(
+            template(code, 'qwen-plus', {
+              Safemode: code === secondTemplate ? secondState : 'on',
+              SupportSafe: code === secondTemplate ? secondSupportSafe : true,
+            }),
+          );
+        }
+      }
+      return templates;
+    },
+    instances: (_written, pageNumber) => page(instances, pageNumber),
+  });
+}
+
+interface QuotaShard {
+  templates: ReturnType<typeof template>[];
+  instances: ReturnType<typeof instance>[];
+  retryInstances?: ReturnType<typeof instance>[];
+  retryCompletes?: boolean;
+}
+
+function shortQuotaPageFixture(complete: QuotaShard, short: QuotaShard, updatedCode: string) {
+  const templatesPerShard = 40;
+  const padding = Array.from(
+    { length: templatesPerShard - complete.templates.length },
+    (_, index) => template(`padding-${index}`, `unused-model-${index}`),
+  );
+  const templates = [...complete.templates, ...padding, ...short.templates];
+  let shortReads = 0;
+  return fixture(undefined, undefined, undefined, { Success: true, Data: [] }, 'on', {
+    templates: (written) =>
+      templates.map((setting) =>
+        written && setting.TemplateCode === updatedCode ? { ...setting, Safemode: 'off' } : setting,
+      ),
+    instances: (written, pageNumber, codes) => {
+      const isShort = short.templates.some(({ TemplateCode }) =>
+        codes.includes(String(TemplateCode)),
+      );
+      if (!isShort) return page(complete.instances, pageNumber);
+      if (pageNumber === 1) shortReads += 1;
+      const rows = shortReads > 1 ? (short.retryInstances ?? short.instances) : short.instances;
+      const completeRetry = short.retryCompletes && shortReads > 1;
+      const totalCount = completeRetry || written ? rows.length : short.instances.length + 1;
+      return page(pageNumber === 1 ? rows : [], pageNumber, totalCount);
+    },
+  });
+}
+
+function shortPageDisableFixture(
+  scope: 'target' | 'unobserved' | 'unrelated',
+  initialState: 'on' | 'off' = 'on',
+  recoverMultipleGrants = false,
+) {
+  const target: QuotaShard = {
+    templates: [template(undefined, undefined, { Safemode: initialState })],
+    instances: [instance()],
+  };
+  if (scope === 'target') {
+    if (recoverMultipleGrants) {
+      target.retryCompletes = true;
+      target.retryInstances = [
+        instance(),
+        instance(undefined, undefined, { InstanceName: 'second-grant' }),
+      ];
+    }
+    return shortQuotaPageFixture({ templates: [], instances: [] }, target, 'quota-plus-intl');
+  }
+  const short = {
+    templates: [template('quota-max', 'qwen-max')],
+    instances: [instance('quota-max', 'qwen-max')],
+  };
+  if (scope === 'unobserved') {
+    short.templates.push(template('unknown-setting', '', { TemplateName: null, Safemode: 'on' }));
+  }
+  return shortQuotaPageFixture(target, short, 'quota-plus-intl');
+}
+
 function paginatedFixture() {
   const test = fixture();
   vi.spyOn(test.quota, 'list').mockResolvedValue({
@@ -141,7 +270,7 @@ function paginatedFixture() {
         modelCode: `model-${index}`,
         templateCode: `template-${index}`,
       })),
-      summary: { models: 25, on: 0, off: 25, unknown: 0 },
+      summary: { models: 25, modelCount: 25, settingCount: 25, on: 0, off: 25, unknown: 0 },
     }),
     error: null,
   });
@@ -163,12 +292,14 @@ const queryCommands = [
   ['benefit', 'free-tier', 'free-quota-only', 'status'],
   ['benefit', 'coupon'],
 ];
+const switchSet = ['benefit', 'free-tier', 'free-quota-only', 'set'];
 
-function activePrompt(answer: string) {
+function activePrompt(answer: string, beforeAnswer?: () => void) {
   const active = {
     output: process.stdout as NodeJS.WritableStream,
     question: vi.fn((query: string, callback: (value: string) => void) => {
       active.output.write(query);
+      beforeAnswer?.();
       callback(answer);
     }),
   };
@@ -429,7 +560,10 @@ describe('benefit command interface', () => {
   });
 
   it('queries status through its fourth command layer', async () => {
-    const test = fixture();
+    const test = namedQuotaFixture('off', 'off', {
+      secondTemplate: 'conflicting-setting',
+      conflictingSecondModel: 'other-model',
+    });
     const result = await test.run([
       'benefit',
       'free-tier',
@@ -441,10 +575,19 @@ describe('benefit command interface', () => {
       'json',
     ]);
     expect(result.exitCode ?? 0).toBe(0);
-    expect(JSON.parse(result.stdout)).toMatchObject({
+    const data = JSON.parse(result.stdout);
+    expect.soft(data).toMatchObject({
       filters: { model: 'qwen-plus' },
       items: [{ modelCode: 'qwen-plus', status: 'off' }],
+      summary: { models: 1, modelCount: 1, settingCount: 1, on: 0, off: 1, unknown: 0 },
     });
+    expect(data.diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: 'MODEL_ASSOCIATION_UNCONFIRMED',
+        modelCode: 'qwen-plus',
+        count: 1,
+      }),
+    );
     expect(writes(test.requests)).toEqual([]);
   });
 
@@ -490,6 +633,916 @@ describe('benefit command interface', () => {
     });
   });
 
+  describe('benefit single-model confirmation', () => {
+    const base = ['benefit', 'free-tier', 'free-quota-only', 'set'];
+
+    it.each([
+      { from: 'off', state: 'on', answer: 'y', outcome: 'success', writeCount: 1, warning: '' },
+      {
+        from: 'on',
+        state: 'off',
+        answer: 'n',
+        outcome: 'cancelled',
+        writeCount: 0,
+        warning: 'Pay-as-you-go usage may continue after free quota is exhausted. ',
+      },
+    ] as const)(
+      'confirms a named model with two grants on one template before switching $state',
+      async ({ from, state, answer, outcome, writeCount, warning }) => {
+        const test = namedQuotaFixture(from, state);
+        const question = activePrompt(answer, () => expect(writes(test.requests)).toEqual([]));
+
+        const result = await test.run([...base, state, '--model', 'qwen-plus', '--format', 'json']);
+
+        expect(result.exitCode ?? 0, result.stderr).toBe(0);
+        expect(question).toHaveBeenCalledTimes(1);
+        expect(result.stderr).toContain(
+          `This model has multiple free quota instances. This will turn Free quota only ${state} for this model. ${warning}Continue? [y/N]`,
+        );
+        const data = JSON.parse(result.stdout);
+        expect(data).toMatchObject({
+          scope: 'model',
+          requestedState: state,
+          outcome,
+        });
+        if (outcome === 'success') {
+          expect(data.items).toHaveLength(1);
+          expect(data.items[0]).toMatchObject({ from: 'off', to: 'on' });
+          expect(data.items[0]).not.toHaveProperty('modelChanges');
+        }
+        expect(writes(test.requests)).toHaveLength(writeCount);
+      },
+    );
+
+    it('requires --confirm for a named model with two grants and only one pending change', async () => {
+      const test = namedQuotaFixture('off', 'on', { secondTemplate: 'already-on-template' });
+      const args = [...base, 'on', '--model', 'qwen-plus', '--format', 'json'];
+
+      const result = await test.run(args);
+
+      expect(result.exitCode).toBe(4);
+      expect(JSON.parse(result.stderr).error.code).toBe('INVALID_ARGUMENT');
+      expect(result.stderr).toContain('--confirm');
+      expect(writes(test.requests)).toEqual([]);
+    });
+
+    it('bypasses the single-model prompt with explicit --confirm', async () => {
+      const test = namedQuotaFixture('off', 'on', { secondTemplate: 'already-on-template' });
+      const question = activePrompt('n');
+      const args = [...base, 'on', '--model', 'qwen-plus', '--confirm', '--format', 'json'];
+
+      const result = await test.run(args);
+
+      expect(result.exitCode ?? 0, result.stderr).toBe(0);
+      expect(question).not.toHaveBeenCalled();
+      expect(result.stderr).toBe('');
+      expect(JSON.parse(result.stdout)).toMatchObject({ outcome: 'success' });
+      expect(writes(test.requests)).toMatchObject([
+        {
+          action: 'BatchSwitchSafemode',
+          params: { Safemode: 'on', TemplateCodeList: ['quota-plus-intl'] },
+        },
+      ]);
+    });
+
+    it('skips confirmation for a named model with two grants when no setting will change', async () => {
+      const test = namedQuotaFixture('off', 'off');
+
+      const result = await test.run([...base, 'off', '--model', 'qwen-plus', '--format', 'json']);
+
+      expect(result.exitCode ?? 0, result.stderr).toBe(0);
+      expect(result.stderr).toBe('');
+      expect(JSON.parse(result.stdout).items[0]).toMatchObject({
+        result: 'unchanged',
+        submitted: false,
+      });
+      expect(writes(test.requests)).toEqual([]);
+    });
+
+    it('preserves an ineligible single-model result with two expired grants', async () => {
+      const test = namedQuotaFixture('off', 'on', { firstStatus: 'expire' });
+
+      const result = await test.run([...base, 'on', '--model', 'qwen-plus', '--format', 'json']);
+
+      expect(result.exitCode).toBeGreaterThan(0);
+      expect(JSON.parse(result.stderr).error.code).toBe('BENEFIT_SWITCH_NOT_ALLOWED');
+      expect(JSON.parse(result.stdout).items[0]).toMatchObject({
+        result: 'failed',
+        submitted: false,
+      });
+      expect(writes(test.requests)).toEqual([]);
+    });
+
+    it.each([
+      { scope: 'target', confirm: false, initialState: 'on' },
+      { scope: 'target', confirm: false, initialState: 'off' },
+      { scope: 'target', confirm: true, initialState: 'on' },
+      { scope: 'unobserved', confirm: true, initialState: 'on' },
+      { scope: 'unrelated', confirm: true, initialState: 'on' },
+    ] as const)(
+      'skips named writes when the $scope quota page remains short (confirm: $confirm, current: $initialState)',
+      async ({ scope, confirm, initialState }) => {
+        const test = shortPageDisableFixture(scope, initialState);
+        const question = activePrompt('n');
+        const result = await test.run([
+          ...base,
+          'off',
+          '--model',
+          'qwen-plus',
+          ...(confirm ? ['--confirm'] : []),
+          '--format',
+          'json',
+        ]);
+
+        expect.soft(result.exitCode ?? 0, result.stderr).toBe(0);
+        expect.soft(question).not.toHaveBeenCalled();
+        expect.soft(writes(test.requests)).toEqual([]);
+        expect(JSON.parse(result.stdout)).toMatchObject({
+          resultCompleteness: 'incomplete',
+          items: [
+            {
+              modelCode: 'qwen-plus',
+              result: 'skipped',
+              submitted: false,
+              switchReason: 'quota_incomplete',
+              error: null,
+            },
+          ],
+        });
+      },
+    );
+
+    it.each([
+      { answer: 'n', outcome: 'cancelled', writeCount: 0 },
+      { answer: 'y', outcome: 'success', writeCount: 1 },
+    ] as const)(
+      'confirms multiple grants found on a complete quota reread ($answer)',
+      async ({ answer, outcome, writeCount }) => {
+        const test = shortPageDisableFixture('target', 'on', true);
+        const question = activePrompt(answer, () => expect(writes(test.requests)).toEqual([]));
+        const result = await test.run([...base, 'off', '--model', 'qwen-plus', '--format', 'json']);
+
+        expect(result.exitCode ?? 0, result.stderr).toBe(0);
+        expect(question).toHaveBeenCalledTimes(1);
+        expect(result.stderr).toContain('multiple free quota instances');
+        expect(result.stderr).toContain(
+          'Pay-as-you-go usage may continue after free quota is exhausted.',
+        );
+        expect(JSON.parse(result.stdout).outcome).toBe(outcome);
+        const expectedWrite = {
+          action: 'SwitchSafemode',
+          params: { templateCode: 'quota-plus-intl', safemode: 'off' },
+        };
+        expect(writes(test.requests)).toMatchObject(writeCount === 1 ? [expectedWrite] : []);
+      },
+    );
+  });
+
+  it.each(['conflicting', 'conflict-missing-on-retry', 'unrelated'] as const)(
+    'rejects an observed conflict and also skips its peer when a quota page remains short (%s shard)',
+    async (scope) => {
+      const selected = {
+        templates: [
+          template(undefined, undefined, { Safemode: 'on' }),
+          template('quota-max', 'qwen-max', { Safemode: 'on' }),
+        ],
+        instances: [instance(), instance('quota-max', 'qwen-max')],
+      };
+      const conflict = {
+        templates: [template('conflicting-setting', 'qwen-plus', { Safemode: 'on' })],
+        instances: [
+          instance('conflicting-setting', 'qwen-plus', { InstanceName: 'plus-grant' }),
+          instance('conflicting-setting', 'other-model', { InstanceName: 'other-grant' }),
+        ],
+        retryInstances:
+          scope === 'conflict-missing-on-retry'
+            ? [instance('conflicting-setting', 'qwen-plus', { InstanceName: 'plus-grant' })]
+            : undefined,
+      };
+      const unrelated = {
+        templates: [template('unrelated-setting', 'unrelated-model')],
+        instances: [instance('unrelated-setting', 'unrelated-model')],
+      };
+      const withShortPage = () =>
+        scope !== 'unrelated'
+          ? shortQuotaPageFixture(selected, conflict, 'quota-max')
+          : shortQuotaPageFixture(
+              {
+                templates: [...selected.templates, ...conflict.templates],
+                instances: [...selected.instances, ...conflict.instances],
+              },
+              unrelated,
+              'quota-max',
+            );
+      const test = withShortPage();
+      const result = await test.run([
+        ...switchSet,
+        'off',
+        '--models',
+        'qwen-plus,qwen-max',
+        '--confirm',
+        '--format',
+        'json',
+      ]);
+
+      expect.soft(result.exitCode).toBe(1);
+      if (scope === 'conflict-missing-on-retry') {
+        const reads = test.requests.filter(
+          ({ action, params }) =>
+            action === 'DescribeFqInstance' &&
+            params?.PageNum === 1 &&
+            (params.TemplateCodes as string[]).includes('conflicting-setting'),
+        );
+        expect.soft(reads).toHaveLength(2);
+      }
+      expect.soft(writes(test.requests)).toEqual([]);
+      expect.soft(JSON.parse(result.stdout)).toMatchObject({
+        resultCompleteness: 'incomplete',
+        items: [
+          {
+            modelCode: 'qwen-plus',
+            result: 'failed',
+            submitted: false,
+            error: { code: 'MODEL_UNRESOLVED' },
+          },
+          {
+            modelCode: 'qwen-max',
+            result: 'skipped',
+            submitted: false,
+            switchReason: 'quota_incomplete',
+          },
+        ],
+      });
+
+      const single = withShortPage();
+      const rejected = await single.run([
+        ...switchSet,
+        'off',
+        '--model',
+        'qwen-plus',
+        '--confirm',
+        '--format',
+        'json',
+      ]);
+
+      expect.soft(rejected.exitCode).toBe(1);
+      expect.soft(rejected.stderr).toContain('MODEL_UNRESOLVED');
+      expect.soft(writes(single.requests)).toEqual([]);
+      expect(JSON.parse(rejected.stdout)).toMatchObject({
+        outcome: 'failed',
+        items: [
+          {
+            modelCode: 'qwen-plus',
+            result: 'failed',
+            submitted: false,
+            error: { code: 'MODEL_UNRESOLVED' },
+          },
+        ],
+      });
+    },
+  );
+
+  it.each(['short', 'complete'] as const)(
+    'retains an ownership conflict across verified pages after HTTP 503 and a %s retry',
+    async (retryResult) => {
+      const pageSize = 80;
+      const totalCount = 2 * pageSize + 1;
+      const healthyRow = instance('quota-max', 'qwen-max', { InstanceName: 'healthy-grant' });
+      const baseRows = [
+        instance(),
+        instance('conflicting-setting', 'qwen-plus', { InstanceName: 'plus-grant' }),
+        healthyRow,
+      ];
+      const peerRows = Array.from({ length: 2 * pageSize }, (_, index) => ({
+        ...healthyRow,
+        InstanceName: `healthy-grant-${index}`,
+      }));
+      const firstPageRows = [...baseRows, ...peerRows.slice(0, pageSize - baseRows.length)];
+      const secondPageRows = peerRows.slice(pageSize);
+      const conflict = instance('conflicting-setting', 'other-model', {
+        InstanceName: 'conflicting-grant',
+      });
+      const tail = { ...healthyRow, InstanceName: 'healthy-grant-last' };
+      const pages: number[] = [];
+      const test = fixture(undefined, undefined, undefined, { Success: true, Data: [] }, 'off', {
+        templates: (written) => [
+          template(),
+          template('conflicting-setting', 'qwen-plus'),
+          template('quota-max', 'qwen-max', { Safemode: written ? 'on' : 'off' }),
+        ],
+        instances: (written, pageNumber) => {
+          if (written) return page(baseRows);
+          pages.push(pageNumber);
+          if (pages.length === 3) throw networkError('HTTP 503: Service Unavailable');
+          const rows = [
+            firstPageRows,
+            pages.length === 2 ? [conflict, ...secondPageRows.slice(1)] : secondPageRows,
+            retryResult === 'complete' ? [tail] : [],
+          ];
+          return page(rows[pageNumber - 1], pageNumber, totalCount);
+        },
+      });
+      const result = await test.run([
+        ...switchSet,
+        'on',
+        '--models',
+        'qwen-plus,qwen-alias,qwen-max',
+        '--confirm',
+        '--format',
+        'json',
+      ]);
+
+      expect(pages).toEqual([1, 2, 3, 1, 2, 3]);
+      expect.soft(result.exitCode).toBe(1);
+      const recovered = retryResult === 'complete';
+      expect.soft(writes(test.requests)).toMatchObject(
+        recovered
+          ? [
+              {
+                action: 'BatchSwitchSafemode',
+                params: { Safemode: 'on', TemplateCodeList: ['quota-max'] },
+              },
+            ]
+          : [],
+      );
+      const data = JSON.parse(result.stdout);
+      expect(data.items).toMatchObject([
+        { modelCode: 'qwen-plus', submitted: false, error: { code: 'MODEL_UNRESOLVED' } },
+        { modelCode: 'qwen-alias', submitted: false, error: { code: 'MODEL_UNRESOLVED' } },
+        recovered
+          ? { modelCode: 'qwen-max', submitted: true, result: 'observed_target' }
+          : {
+              modelCode: 'qwen-max',
+              submitted: false,
+              result: 'skipped',
+              switchReason: 'quota_incomplete',
+            },
+      ]);
+      if (!recovered) expect(data.resultCompleteness).toBe('incomplete');
+    },
+  );
+
+  it.each([
+    {
+      scope: '--models',
+      input: 'qwen-plus,qwen-alias,other-model,qwen-max',
+      conflictCode: 'conflicting-setting',
+    },
+    { scope: '--model', input: 'qwen-alias', conflictCode: 'conflicting-setting' },
+    { scope: '--model', input: 'qwen-alias', conflictCode: 'quota-plus-intl' },
+  ])(
+    'rejects names that resolve to a conflicted owner ($scope $input, conflict: $conflictCode)',
+    async ({ scope, input, conflictCode }) => {
+      const instances = [
+        instance(conflictCode, 'qwen-plus', { InstanceName: 'first-grant' }),
+        instance(conflictCode, 'other-model', { InstanceName: 'second-grant' }),
+        instance('other-model-setting', 'other-model', { InstanceName: 'other-model-grant' }),
+        instance('quota-max', 'healthy-owner', { InstanceName: 'healthy-grant' }),
+      ];
+      if (conflictCode !== 'quota-plus-intl') instances.push(instance());
+      const test = fixture(undefined, undefined, undefined, { Success: true, Data: [] }, 'off', {
+        templates: (written) => [
+          template(),
+          ...(conflictCode !== 'quota-plus-intl' ? [template(conflictCode, 'qwen-plus')] : []),
+          template('other-model-setting', 'other-model'),
+          template('quota-max', 'healthy-owner', { Safemode: written ? 'on' : 'off' }),
+        ],
+        instances: (_written, pageNumber) => page(instances, pageNumber),
+      });
+      const result = await test.run([
+        ...switchSet,
+        'on',
+        scope,
+        input,
+        '--confirm',
+        '--format',
+        'json',
+      ]);
+
+      expect.soft(result.exitCode).toBe(1);
+      const data = JSON.parse(result.stdout);
+      if (scope === '--model') {
+        expect.soft(writes(test.requests)).toEqual([]);
+        expect.soft(result.stderr).toContain('MODEL_UNRESOLVED');
+        expect(data.items).toMatchObject([
+          { modelCode: 'qwen-alias', submitted: false, error: { code: 'MODEL_UNRESOLVED' } },
+        ]);
+        return;
+      }
+      expect.soft(writes(test.requests)).toMatchObject([
+        {
+          action: 'BatchSwitchSafemode',
+          params: { Safemode: 'on', TemplateCodeList: ['quota-max'] },
+        },
+      ]);
+      expect(data).toMatchObject({
+        outcome: 'partial_failure',
+        items: [
+          { modelCode: 'qwen-plus', submitted: false, error: { code: 'MODEL_UNRESOLVED' } },
+          { modelCode: 'qwen-alias', submitted: false, error: { code: 'MODEL_UNRESOLVED' } },
+          { modelCode: 'other-model', submitted: false, error: { code: 'MODEL_UNRESOLVED' } },
+          { modelCode: 'qwen-max', submitted: true, result: 'observed_target' },
+        ],
+      });
+    },
+  );
+
+  it.each(['json', 'text'] as const)(
+    'reports each independent setting once in successful model-list %s output',
+    async (format) => {
+      const test = namedQuotaFixture('off', 'on', {
+        secondTemplate: 'already-on-template',
+        additionalGrantTemplates: ['quota-plus-intl', 'still-on-template'],
+      });
+      const result = await test.run([
+        'benefit',
+        'free-tier',
+        'free-quota-only',
+        'set',
+        'on',
+        '--models',
+        'qwen-plus',
+        '--confirm',
+        '--format',
+        format,
+      ]);
+
+      expect(result.exitCode ?? 0, result.stderr).toBe(0);
+      expect(writes(test.requests)).toMatchObject([
+        {
+          action: 'BatchSwitchSafemode',
+          params: { Safemode: 'on', TemplateCodeList: ['quota-plus-intl'] },
+        },
+      ]);
+      expect(result.stdout).not.toContain('quota-plus-intl');
+      expect(result.stdout).not.toContain('already-on-template');
+      expect(result.stdout).not.toContain('still-on-template');
+      if (format === 'text') {
+        expect(result.stdout.match(/\bqwen-plus\b/g)).toHaveLength(1);
+        expect(result.stdout).toContain('Settings');
+        expect(result.stdout).toContain(
+          'off → on (success), on → on (unchanged), on → on (unchanged)',
+        );
+        return;
+      }
+      const data = JSON.parse(result.stdout);
+      expect(data.outcome).toBe('success');
+      expect(data.items).toHaveLength(1);
+      expect(data.items[0]).toMatchObject({ modelCode: 'qwen-plus', from: null, to: 'on' });
+      expect(data.items[0].modelChanges?.settings).toEqual([
+        {
+          from: 'off',
+          to: 'on',
+          submitted: true,
+          result: 'observed_target',
+          switchReason: null,
+          error: null,
+        },
+        {
+          from: 'on',
+          to: 'on',
+          submitted: false,
+          result: 'unchanged',
+          switchReason: null,
+          error: null,
+        },
+        {
+          from: 'on',
+          to: 'on',
+          submitted: false,
+          result: 'unchanged',
+          switchReason: null,
+          error: null,
+        },
+      ]);
+    },
+  );
+
+  it('summarizes partially changed settings as one model in JSON and text', async () => {
+    const test = fixture();
+    const data = switchResult();
+    const run = (format: string) =>
+      test.run([
+        'benefit',
+        'free-tier',
+        'free-quota-only',
+        'set',
+        'on',
+        '--model',
+        data.items[0].modelCode!,
+        '--format',
+        format,
+      ]);
+    const message = 'No valid free quota is available to enable this setting.';
+    data.items.push({
+      ...data.items[0],
+      templateCode: 'another-quota',
+      from: 'off',
+      to: 'off',
+      submitted: false,
+      switchReason: 'no_valid_quota',
+      result: 'failed',
+      error: { code: 'BENEFIT_SWITCH_NOT_ALLOWED', message },
+    });
+    data.summary = { ...data.summary, observedChanged: 1, failed: 1 };
+    data.outcome = 'partial_failure';
+    const failure = new CliError({ code: 'BENEFIT_SWITCH_NOT_ALLOWED', message, exitCode: 1 });
+    vi.spyOn(test.safe, 'set').mockResolvedValue({ data, error: failure });
+    const json = await run('json');
+    expect(json.exitCode).toBe(1);
+    const result = JSON.parse(json.stdout);
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0]).toMatchObject({
+      modelCode: data.items[0].modelCode,
+      from: 'off',
+      to: null,
+      result: 'failed',
+      modelChanges: { counts: { observed_target: 1, failed: 1 }, reasons: [message] },
+    });
+    expect(result.items[0]).not.toHaveProperty('templateCode');
+    expect(json.stdout).not.toContain('another-quota');
+    expect.soft(result.items[0].modelChanges?.settings).toEqual([
+      {
+        from: 'off',
+        to: 'on',
+        submitted: true,
+        result: 'observed_target',
+        switchReason: null,
+        error: null,
+      },
+      {
+        from: 'off',
+        to: 'off',
+        submitted: false,
+        result: 'failed',
+        switchReason: 'no_valid_quota',
+        error: { code: 'BENEFIT_SWITCH_NOT_ALLOWED', message },
+      },
+    ]);
+
+    const text = await run('text');
+    expect(text.exitCode).toBe(1);
+    expect(text.stdout).toContain('partially applied');
+    expect(text.stdout).toMatch(/1 updated.*1 failed/);
+    expect(text.stdout).not.toContain('another-quota');
+    expect(text.stdout).toContain('Reason');
+    expect(text.stdout).toContain(message);
+    expect(text.stdout).toContain('Settings');
+    expect(text.stdout).toContain('off → on (success), off → off (failed)');
+  });
+
+  it.each(['json', 'text'] as const)(
+    'shows the unsupported reason for a failed, unsubmitted setting in %s',
+    async (format) => {
+      const test = namedQuotaFixture('off', 'on', {
+        secondTemplate: 'unsupported-setting',
+        secondState: 'off',
+        secondSupportSafe: false,
+      });
+      const result = await test.run([
+        ...switchSet,
+        'on',
+        '--model',
+        'qwen-plus',
+        '--confirm',
+        '--format',
+        format,
+      ]);
+
+      expect(result.exitCode).toBeGreaterThan(0);
+      expect(writes(test.requests)).toMatchObject([
+        {
+          action: 'BatchSwitchSafemode',
+          params: { Safemode: 'on', TemplateCodeList: ['quota-plus-intl'] },
+        },
+      ]);
+      if (format === 'text') {
+        expect.soft(result.stdout).toMatch(/unsupported model/i);
+        expect(result.stdout).toContain(
+          'The model does not meet the requirements for this free quota only change.',
+        );
+        return;
+      }
+      const error = JSON.parse(result.stderr).error;
+      expect(error).toMatchObject({
+        code: 'BENEFIT_SWITCH_NOT_ALLOWED',
+        message: expect.any(String),
+      });
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        outcome: 'partial_failure',
+        items: [
+          {
+            modelCode: 'qwen-plus',
+            result: 'failed',
+            modelChanges: {
+              counts: { observed_target: 1, failed: 1 },
+              eligibilityReasons: ['unsupported'],
+              settings: [
+                { from: 'off', to: 'on' },
+                { from: 'off', to: 'off' },
+              ],
+            },
+          },
+        ],
+      });
+    },
+  );
+
+  it.each(['json', 'text'] as const)(
+    'does not turn duplicate batch failure details for one named setting into an unassociated failure in %s',
+    async (format) => {
+      const test = namedQuotaFixture('off', 'off', {
+        secondTemplate: 'already-on-template',
+        batchResponse: {
+          Success: true,
+          Data: [
+            { TemplateCode: 'quota-plus-intl', ErrorCode: 'DENIED', ErrorMessage: 'First denial' },
+            { TemplateCode: 'quota-plus-intl', ErrorCode: 'DENIED', ErrorMessage: 'Second denial' },
+          ],
+          Other: { success: 0, ignore: 0, failed: 1 },
+        },
+      });
+      const result = await test.run([
+        ...switchSet,
+        'on',
+        '--model',
+        'qwen-plus',
+        '--confirm',
+        '--format',
+        format,
+      ]);
+
+      expect(result.exitCode).toBeGreaterThan(0);
+      expect(writes(test.requests)).toMatchObject([
+        {
+          action: 'BatchSwitchSafemode',
+          params: { Safemode: 'on', TemplateCodeList: ['quota-plus-intl'] },
+        },
+      ]);
+      if (format === 'text') {
+        expect(result.stdout).toMatch(/\b1 failed\b/);
+        expect(result.stdout).toMatch(/(?:First|Second) denial/);
+        expect(result.stdout).not.toMatch(
+          /could not be associated|without failure details|did not return failure details/i,
+        );
+        return;
+      }
+      const data = JSON.parse(result.stdout);
+      expect.soft(data.serverCounts?.failed).toBe(1);
+      expect.soft(data.counts?.failed).toBe(2);
+      expect(data.items).toMatchObject([
+        {
+          modelCode: 'qwen-plus',
+          result: 'failed',
+          modelChanges: {
+            counts: { failed: 1 },
+            settings: [
+              {
+                from: 'off',
+                to: 'off',
+                submitted: true,
+                result: 'failed',
+                error: {
+                  code: 'DENIED',
+                  message: expect.stringMatching(/(?:First|Second) denial/),
+                },
+              },
+              { from: 'on', to: 'on', submitted: false, result: 'unchanged', error: null },
+            ],
+          },
+        },
+      ]);
+      expect(data.diagnostics).not.toContainEqual(
+        expect.objectContaining({ code: 'UNASSOCIATED_FAILURE' }),
+      );
+      expect(data.diagnostics).not.toContainEqual(
+        expect.objectContaining({ code: 'BATCH_FAILURE_DETAILS_INCOMPLETE' }),
+      );
+    },
+  );
+
+  it.each([
+    {
+      scenario: 'unassociated failure',
+      details: {
+        Data: [
+          { TemplateCode: 'unknown-setting', ErrorCode: 'DENIED', ErrorMessage: 'Not allowed' },
+        ],
+      },
+      warning: /1 failure detail that could not be associated with a model/i,
+    },
+    {
+      scenario: 'missing failure detail',
+      details: {},
+      warning: /1 failed processing item without failure details/i,
+    },
+  ])('shows a real $scenario for a named model', async ({ details, warning }) => {
+    const test = namedQuotaFixture('off', 'off', {
+      secondTemplate: 'already-on-template',
+      batchResponse: { Success: true, ...details, Other: { success: 0, ignore: 0, failed: 1 } },
+    });
+    const result = await test.run([
+      ...switchSet,
+      'on',
+      '--model',
+      'qwen-plus',
+      '--confirm',
+      '--format',
+      'text',
+    ]);
+
+    expect(result.exitCode).toBeGreaterThan(0);
+    expect(result.stdout).toMatch(warning);
+  });
+
+  it.each(['json', 'text'] as const)(
+    'reports a partial failure when a selected model has an update and a setting with missing support in %s',
+    async (format) => {
+      const instances = [
+        instance(),
+        instance('unknown-setting', 'qwen-plus', { InstanceName: 'other-grant' }),
+      ];
+      const test = fixture(undefined, undefined, undefined, { Success: true, Data: [] }, 'off', {
+        templates: (written) => [
+          template(undefined, undefined, { Safemode: written ? 'on' : 'off' }),
+          { TemplateCode: 'unknown-setting', TemplateName: 'qwen-plus', Safemode: 'off' },
+        ],
+        instances: (_written, pageNumber) => page(instances, pageNumber),
+      });
+      const result = await test.run([
+        ...switchSet,
+        'on',
+        '--models',
+        'qwen-plus',
+        '--confirm',
+        '--format',
+        format,
+      ]);
+
+      expect.soft(result.exitCode).toBe(1);
+      expect(writes(test.requests)).toMatchObject([
+        {
+          action: 'BatchSwitchSafemode',
+          params: { Safemode: 'on', TemplateCodeList: ['quota-plus-intl'] },
+        },
+      ]);
+      if (format === 'text') {
+        expect.soft(result.stdout).toContain('partially failed');
+        expect(result.stdout).toContain('model support unknown');
+        expect(result.stdout).toMatch(/incomplete/i);
+        return;
+      }
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        outcome: 'partial_failure',
+        resultCompleteness: 'incomplete',
+        summary: { requestedModels: 1, observedChanged: 1, skipped: 1, failed: 0 },
+        items: [
+          {
+            modelCode: 'qwen-plus',
+            modelChanges: {
+              counts: { observed_target: 1, skipped: 1 },
+              eligibilityReasons: ['support_unknown'],
+            },
+          },
+        ],
+      });
+    },
+  );
+
+  it.each(['json', 'text'] as const)(
+    'reports missing named quota details without writing in %s',
+    async (format) => {
+      const instances = [
+        instance(),
+        instance('expired-setting', 'qwen-plus', {
+          Status: 'expire',
+          InstanceName: 'expired-grant',
+        }),
+      ];
+      const test = fixture(undefined, undefined, undefined, { Success: true, Data: [] }, 'off', {
+        templates: (written) => [
+          template(undefined, undefined, { Safemode: written ? 'on' : 'off' }),
+          template('expired-setting', 'qwen-plus'),
+          template('quota-max', 'qwen-max'),
+        ],
+        instances: (written, pageNumber) =>
+          page(pageNumber === 1 ? instances : [], pageNumber, written ? instances.length : 3),
+      });
+      const result = await test.run([
+        'benefit',
+        'free-tier',
+        'free-quota-only',
+        'set',
+        'on',
+        '--models',
+        'qwen-plus,qwen-max',
+        '--confirm',
+        '--format',
+        format,
+      ]);
+
+      expect(result.exitCode ?? 0, result.stderr).toBe(0);
+      expect.soft(writes(test.requests)).toEqual([]);
+      if (format === 'text') {
+        expect(result.stdout).toContain('qwen-plus');
+        expect(result.stdout).toMatch(/incomplete/i);
+        expect(result.stdout).toContain('qwen-max');
+        return;
+      }
+      const data = JSON.parse(result.stdout);
+      expect(data).toMatchObject({
+        resultCompleteness: 'incomplete',
+        summary: { requestedModels: 2, observedChanged: 0, failed: 0 },
+        items: [
+          {
+            modelCode: 'qwen-plus',
+            result: 'skipped',
+            submitted: false,
+            switchReason: 'quota_incomplete',
+            error: null,
+          },
+          {
+            modelCode: 'qwen-max',
+            result: 'skipped',
+            submitted: false,
+            switchReason: 'quota_incomplete',
+            error: null,
+          },
+        ],
+      });
+      expect(data.diagnostics).toContainEqual(
+        expect.objectContaining({ code: 'MODEL_SWITCH_SCOPE_INCOMPLETE', modelCode: 'qwen-max' }),
+      );
+    },
+  );
+
+  it.each(['json', 'text'] as const)(
+    'keeps a model-list update successful when a single-setting model stays off after acceptance in %s',
+    async (format) => {
+      const settings = [
+        { code: 'quota-plus-intl', model: 'qwen-plus' },
+        { code: 'quota-plus-extra', model: 'qwen-plus' },
+        { code: 'quota-max', model: 'qwen-max' },
+      ];
+      const instances = settings.map(({ code, model }) =>
+        instance(code, model, { InstanceName: `grant-${code}` }),
+      );
+      const test = fixture(undefined, undefined, undefined, { Success: true, Data: [] }, 'off', {
+        templates: (written) =>
+          settings.map(({ code, model }) =>
+            template(code, model, { Safemode: written && model === 'qwen-plus' ? 'on' : 'off' }),
+          ),
+        instances: (_written, pageNumber) => page(instances, pageNumber),
+      });
+
+      const result = await test.run([
+        ...switchSet,
+        'on',
+        '--models',
+        'qwen-plus,qwen-max',
+        '--confirm',
+        '--format',
+        format,
+      ]);
+
+      expect(writes(test.requests)).toMatchObject([
+        {
+          action: 'BatchSwitchSafemode',
+          params: {
+            Safemode: 'on',
+            TemplateCodeList: ['quota-plus-intl', 'quota-plus-extra', 'quota-max'],
+          },
+        },
+      ]);
+      expect(result.exitCode ?? 0, result.stderr).toBe(0);
+      if (format === 'text') {
+        expect(result.stdout).toContain('qwen-max');
+        expect(result.stdout).toContain('not changed');
+        return;
+      }
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        scope: 'models',
+        outcome: 'success',
+        summary: { requestedModels: 2 },
+        items: [
+          {
+            modelCode: 'qwen-plus',
+            result: 'observed_target',
+            modelChanges: { counts: { observed_target: 2 } },
+          },
+          {
+            modelCode: 'qwen-max',
+            from: 'off',
+            to: 'off',
+            submitted: true,
+            result: 'accepted',
+            error: null,
+          },
+        ],
+      });
+    },
+  );
+
   it('executes an explicitly confirmed repeatable model list once', async () => {
     const test = fixture();
     const result = await test.run([
@@ -520,6 +1573,169 @@ describe('benefit command interface', () => {
     expect(result.stderr).toBe('');
   });
 
+  it('reports partial failure when a readback is unknown alongside unchanged and changed models', async () => {
+    const instances = [
+      instance('setting-a', 'model-a', { InstanceName: 'grant-a' }),
+      instance('setting-b', 'model-b', { InstanceName: 'grant-b' }),
+      instance('setting-c', 'model-c', { InstanceName: 'grant-c' }),
+    ];
+    const test = fixture(undefined, undefined, undefined, { Success: true, Data: [] }, 'off', {
+      templates: (written) => [
+        template('setting-a', 'model-a', { Safemode: 'on' }),
+        template('setting-b', 'model-b', { Safemode: written ? null : 'off' }),
+        template('setting-c', 'model-c', { Safemode: written ? 'on' : 'off' }),
+      ],
+      instances: (_written, pageNumber) => page(instances, pageNumber),
+    });
+    const result = await test.run([
+      ...switchSet,
+      'on',
+      '--models',
+      'model-a,model-b,model-c',
+      '--confirm',
+      '--format',
+      'json',
+    ]);
+
+    expect(writes(test.requests)).toMatchObject([
+      {
+        action: 'BatchSwitchSafemode',
+        params: { Safemode: 'on', TemplateCodeList: ['setting-b', 'setting-c'] },
+      },
+    ]);
+    expect(result.exitCode, result.stderr).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      outcome: 'partial_failure',
+      resultCompleteness: 'incomplete',
+      summary: { requestedModels: 3, unchanged: 1, accepted: 1, observedChanged: 1 },
+      items: [
+        { modelCode: 'model-a', from: 'on', to: 'on', submitted: false, result: 'unchanged' },
+        { modelCode: 'model-b', from: 'off', to: null, submitted: true, result: 'accepted' },
+        { modelCode: 'model-c', from: 'off', to: 'on', submitted: true, result: 'observed_target' },
+      ],
+    });
+  });
+
+  it.each(['json', 'text'] as const)(
+    'counts one observed change when two inputs share the updated setting in %s',
+    async (format) => {
+      const test = fixture();
+      const result = await test.run([
+        ...switchSet,
+        'on',
+        '--models',
+        'qwen-plus,qwen-alias',
+        '--confirm',
+        '--format',
+        format,
+      ]);
+
+      expect(result.exitCode ?? 0, result.stderr).toBe(0);
+      expect(writes(test.requests)).toMatchObject([
+        {
+          action: 'BatchSwitchSafemode',
+          params: { Safemode: 'on', TemplateCodeList: ['quota-plus-intl'] },
+        },
+      ]);
+      if (format === 'text') {
+        expect(result.stdout).toMatch(/^Updated[ \t]+[^\n]+\n1[ \t]/m);
+        return;
+      }
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        outcome: 'success',
+        summary: { requestedModels: 2, observedChanged: 1 },
+        items: [
+          { modelCode: 'qwen-plus', submitted: true, result: 'observed_target', to: 'on' },
+          { modelCode: 'qwen-alias', submitted: true, result: 'observed_target', to: 'on' },
+        ],
+      });
+    },
+  );
+
+  it.each(['json', 'text'] as const)(
+    'reports failure and counts a shared accepted setting once without an observed change in %s',
+    async (format) => {
+      const settings = [template('quota-plus-extra'), template()];
+      const instances = [
+        instance('quota-plus-extra', 'qwen-plus', { InstanceName: 'extra-grant' }),
+        instance(),
+      ];
+      const test = fixture(
+        undefined,
+        undefined,
+        undefined,
+        {
+          Success: true,
+          Data: [{ TemplateCode: 'quota-plus-extra', ErrorCode: 'DENIED', ErrorMessage: 'Denied' }],
+          Other: { success: 1, ignore: 0, failed: 1 },
+        },
+        'off',
+        {
+          templates: () => settings,
+          instances: (_written, pageNumber) => page(instances, pageNumber),
+        },
+      );
+      const result = await test.run([
+        ...switchSet,
+        'on',
+        '--models',
+        'qwen-plus,qwen-alias',
+        '--confirm',
+        '--format',
+        format,
+      ]);
+
+      expect.soft(result.exitCode).toBeGreaterThan(0);
+      const writeRequests = writes(test.requests);
+      expect(writeRequests).toHaveLength(1);
+      expect(writeRequests[0]).toMatchObject({
+        action: 'BatchSwitchSafemode',
+        params: { Safemode: 'on', TemplateCodeList: ['quota-plus-extra', 'quota-plus-intl'] },
+      });
+      if (format === 'text') {
+        expect
+          .soft(result.stdout)
+          .toMatch(
+            /^Updated[ \t]+Unchanged[ \t]+Skipped[ \t]+Not changed[ \t]+Failed[ \t]+Not confirmed\n0[ \t]+0[ \t]+0[ \t]+1[ \t]+1[ \t]+0[ \t]*$/m,
+          );
+        expect(result.stdout).toMatch(/Operation result: failed\./i);
+        return;
+      }
+      const data = JSON.parse(result.stdout);
+      expect.soft(data.outcome).toBe('failed');
+      expect.soft(data.summary).toMatchObject({
+        requestedModels: 2,
+        observedChanged: 0,
+        failed: 1,
+        accepted: 1,
+        unchanged: 0,
+        skipped: 0,
+        unverified: 0,
+      });
+      expect.soft(data.counts).toMatchObject({ success: 1, ignore: 0, failed: 1 });
+      const accepted = { from: 'off', to: 'off', submitted: true, result: 'accepted', error: null };
+      expect(data.items).toMatchObject([
+        {
+          modelCode: 'qwen-plus',
+          result: 'failed',
+          modelChanges: {
+            settings: [
+              {
+                from: 'off',
+                to: 'off',
+                submitted: true,
+                result: 'failed',
+                error: { code: 'DENIED' },
+              },
+              accepted,
+            ],
+          },
+        },
+        { modelCode: 'qwen-alias', ...accepted },
+      ]);
+    },
+  );
+
   it('keeps set --all as a complete write scope in text and JSON output', async () => {
     for (const format of ['text', 'json']) {
       const test = fixture();
@@ -544,6 +1760,7 @@ describe('benefit command interface', () => {
       } else {
         expect(result.stdout).toContain('Updated');
         expect(result.stdout).not.toContain('observed_target');
+        expect(result.stdout).not.toContain('Settings');
       }
     }
   });
@@ -655,8 +1872,12 @@ describe('benefit command interface', () => {
       outcome: 'cancelled',
     });
     expect(result.stderr).toContain('Apply off to 3 selected models.');
+    expect.soft(result.stderr).toContain('Only eligible settings will be submitted.');
+    expect(result.stderr).toContain(
+      'Pay-as-you-go usage may continue after free quota is exhausted.',
+    );
+    expect.soft(result.stderr).not.toContain('for all models on your account');
     expect(result.stderr).not.toMatch(/template/i);
-    expect(result.stderr).toMatch(/pay.as.you.go/i);
     expect(question).toHaveBeenCalledTimes(1);
     expect(writes(test.requests)).toEqual([]);
   });
@@ -743,6 +1964,7 @@ describe('benefit command interface', () => {
     ]);
     expect(result.exitCode ?? 0).toBe(0);
     expect(JSON.parse(result.stdout)).toMatchObject({ scope: 'all', outcome: 'success' });
+    expect(result.stderr).toContain('for all models on your account');
     expect(result.stderr).toMatch(/continue/i);
     expect(question).toHaveBeenCalledTimes(1);
     expect(writes(test.requests)).toHaveLength(1);
